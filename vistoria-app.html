@@ -308,7 +308,7 @@ const sitLabel = (s) => (SITUACOES.find((x) => x[0] === s) || [null, 'A avaliar'
 const FASES = ['dados', 'lotes', 'revisao', 'laudo'];
 const FASE_NOME = { dados: 'Dados', lotes: 'Lotes', revisao: 'Revisão', laudo: 'Laudo' };
 /* Versão do app: atualize junto com o CHANGELOG.md e a tag do GitHub a cada mudança. */
-const VERSAO = '1.5.1';
+const VERSAO = '1.6.0';
 /* Marca de quem fornece o app, em lugar discreto (fim das Configurações e rodapé do PDF). Vazio = não aparece. */
 const AGENCIA = { nome: '', site: '' };
 const MAX_FOTOS = 20;
@@ -880,7 +880,7 @@ async function trocarPastaRaiz() {
 function tituloPasta(v) { return `Vistoria - ${String(v.endereco).replace(/\s+/g, ' ').trim().slice(0, 150)} - ${dataPasta(v.data)}`; }
 const pastaPromises = new Map();
 function garantirPastas(v) {
-  if (v.drive) for (const k of ['pasta', 'imagens', 'dados', 'pdf', 'docx']) if (v.drive[k] && !ID_DRIVE.test(String(v.drive[k]))) delete v.drive[k];
+  if (v.drive) for (const k of ['pasta', 'imagens', 'dados', 'pdf', 'pdfSem', 'docx']) if (v.drive[k] && !ID_DRIVE.test(String(v.drive[k]))) delete v.drive[k];
   if (v.drive && v.drive.pasta && v.drive.imagens) return Promise.resolve(v.drive);
   if (pastaPromises.has(v.id)) return pastaPromises.get(v.id);
   const p = (async () => {
@@ -1086,10 +1086,26 @@ async function sincronizarDrive(v, opts) {
         if (e && e.code === 'grande') { v.drive.pdfGrande = true; persistirVistoria(v); }
       }
     }
+    if (!r.erro && !parou() && v.status === 'concluida' && v.drive && v.drive.pdfSemPendente && v.drive.pasta && !v.alteradaAposLaudo) {
+      try {
+        let sem = S.pdfSem && S.pdfSem.vid === v.id ? S.pdfSem : null;
+        if (!sem) sem = S.pdfSem = { vid: v.id, blob: await gerarPDF(v, null, null, { semFotos: true }), nome: v.drive.pdfSemNome || nomeSemFotos(v.drive.pdfNome || nomePDF(v)) };
+        const nomeSem = v.drive.pdfSemNome || sem.nome;
+        // Um envio anterior pode ter chegado sem resposta: procura na pasta antes de mandar de novo.
+        const f = (await acharNoDrive(nomeSem, v.drive.pasta, 'application/pdf')) || (await enviarArquivo(sem.blob, nomeSem, 'application/pdf', v.drive.pasta, 'laudo-vistoria-sem-fotos.pdf'));
+        v.drive.pdfSem = f.id; v.drive.pdfSemPendente = false;
+        registrarDrive(v, { ok: true, etapa: 'pdf sem fotos' });
+        persistirVistoria(v);
+      } catch (e) {
+        registrarDrive(v, { code: (e && e.code) || 'erro', msg: String((e && e.message) || '').slice(0, 200), etapa: 'pdf sem fotos' });
+        if (e && e.code === 'grande') { v.drive.pdfSemPendente = false; persistirVistoria(v); }
+        else { r.erro = e; if (ehFatal(e)) r.fatal = true; }
+      }
+    }
   }
   return r;
 }
-function pdfPendente(v) { return !!(v && v.status === 'concluida' && v.drive && v.drive.pdfPendente && !v.drive.pdfGrande); }
+function pdfPendente(v) { return !!(v && v.status === 'concluida' && v.drive && ((v.drive.pdfPendente && !v.drive.pdfGrande) || (v.drive.pdfSemPendente && !v.alteradaAposLaudo))); }
 function syncPendente(v) {
   return !!v && (fotosPendentesDrive(v).length > 0 || fotosSemConferencia(v).length > 0 || pdfPendente(v));
 }
@@ -1145,7 +1161,8 @@ async function rodarSync(v, manual, extra) {
     if (ff.length) return rodarSync(v, false, { ...dep, fotos: ff });
   }
   if (syncPendente(v)) agendarSync(v, r.erro ? undefined : 1000); else { y.tentativas = 0; y.proximo = 0; }
-  desenharDrive();
+  // Na tela do laudo, redesenha tudo: um PDF que subiu agora ganha o botão de abrir.
+  if (S.tela === 'vistoria' && S.aba === 'laudo' && !S.busy) render(); else desenharDrive();
   if (manual) toast(syncPendente(v) ? `${r.ok} de ${r.total} fotos enviadas. ${r.erro ? erroDrive(r.erro) : ''}` : 'Tudo sincronizado com o Drive.');
 }
 async function esperarSync() { if (S.sync.p) { try { await S.sync.p; } catch (_) {} } }
@@ -1191,7 +1208,7 @@ function viewFotosDrive(v) {
   const y = S.sync, ue = ultimoErroDrive(v);
   const pdfFalta = pdfPendente(v);
   const perdidas = fotosPerdidas(v).length;
-  const linha = `Drive: ${no} de ${total} fotos na pasta Imagens${conf < no ? `, ${conf} conferidas` : no ? ', todas conferidas' : ''}${pdfFalta ? '. PDF ainda não enviado' : ''}${v.drive && v.drive.pdfGrande ? '. O PDF ficou grande demais para o canal com o Drive: baixe e coloque na pasta' : ''}${perdidas ? `. ${perdidas === 1 ? 'Uma foto se perdeu' : perdidas + ' fotos se perderam'} no aparelho onde foi tirada e não entra no Drive` : ''}.`;
+  const linha = `Drive: ${no} de ${total} fotos na pasta Imagens${conf < no ? `, ${conf} conferidas` : no ? ', todas conferidas' : ''}${pdfFalta ? (v.drive.pdfPendente && !v.drive.pdfGrande ? '. PDF ainda não enviado' : '. O PDF sem fotos ainda não foi enviado') : ''}${v.drive && v.drive.pdfGrande ? '. O PDF ficou grande demais para o canal com o Drive: baixe e coloque na pasta' : ''}${perdidas ? `. ${perdidas === 1 ? 'Uma foto se perdeu' : perdidas + ' fotos se perderam'} no aparelho onde foi tirada e não entra no Drive` : ''}.`;
   if (!faltam && !pdfFalta && !y.rodando) return `<div class="row" data-drive-status><p class="hint">${esc(linha)}</p><button class="btn ghost sm" data-act="conferir-drive">Conferir o Drive</button></div>`;
   const faltamDeVerdade = faltam - perdidas;
   if (!faltamDeVerdade && !pdfFalta && !y.rodando) return `<div class="msg warn" data-drive-status><p>${esc(linha)}</p></div>`;
@@ -1508,7 +1525,7 @@ function normalizarVistoria(d, id) {
     const la = v.loteAtual && typeof v.loteAtual === 'object' ? v.loteAtual : {};
     v.loteAtual = { ...la, n: Math.max(1, Math.floor(num(la.n))) || v.lotes.length + 1, texto: txtSeguro(la.texto, 24000) };
     const dr = v.drive && typeof v.drive === 'object' && !Array.isArray(v.drive) ? v.drive : {};
-    for (const k of ['pasta', 'imagens', 'dados', 'pdf', 'docx']) if (dr[k] && !ID_DRIVE.test(String(dr[k]))) delete dr[k];
+    for (const k of ['pasta', 'imagens', 'dados', 'pdf', 'pdfSem', 'docx']) if (dr[k] && !ID_DRIVE.test(String(dr[k]))) delete dr[k];
     delete dr.pastaUrl; delete dr.pdfUrl;
     v.drive = dr;
     if (v.comparacao && (typeof v.comparacao !== 'object' || !Array.isArray(v.comparacao.itens))) v.comparacao = null;
@@ -1889,7 +1906,9 @@ async function finalizar() {
       { k: 'pdf', txt: 'Montando o PDF', st: 'wait', det: '' },
       { k: 'conf', txt: 'Revisor de fidelidade: conferindo o PDF com o que foi preenchido', st: 'wait', det: '' },
       { k: 'visual', txt: 'Revisor visual: olhando as páginas do PDF', st: 'wait', det: '' },
+      { k: 'sem', txt: 'Montando e conferindo o PDF sem fotos', st: 'wait', det: '' },
       { k: 'up', txt: 'Salvando o PDF na pasta da vistoria', st: 'wait', det: '' },
+      { k: 'up2', txt: 'Salvando o PDF sem fotos na mesma pasta', st: 'wait', det: '' },
       { k: 'word', txt: 'Salvando o laudo editável em Word na mesma pasta', st: 'wait', det: '' },
       { k: 'copia', txt: 'Cópia de segurança dos dados no Drive', st: 'wait', det: '' },
     ],
@@ -1918,12 +1937,22 @@ async function finalizar() {
     S.busy = null; render(); return;
   }
   const nome = nomePDF(v);
-  S.pdf = { vid: v.id, blob, nome };
+  S.pdf = { vid: v.id, blob, nome }; S.pdfSem = null;
   let conf;
   const sinalLaudo = S.busy && S.busy.ctl ? S.busy.ctl.signal : undefined;
   try { conf = await conferirPDF(v, blob, (k, det) => setPasso(k, 'run', det), sinalLaudo); }
   catch (e) { conf = { fidelidade: [], mudancas: [], visual: [], visualRodou: false, visualErro: '', falhou: (e && e.message) || 'erro' }; }
   if (sinalLaudo && sinalLaudo.aborted) { markDirty(); await flush(); S.busy = null; render(); toast('Geração do laudo interrompida. O PDF não foi salvo.'); return; }
+  // Versão sem fotos: o mesmo texto, conferido pelo mesmo revisor de fidelidade.
+  setPasso('sem', 'run');
+  try {
+    const bs = await gerarPDF(v, null, null, { semFotos: true });
+    S.pdfSem = { vid: v.id, blob: bs, nome: nomeSemFotos(nome) };
+    let dif = null;
+    if (!conf.falhou) { try { dif = conferirFidelidade(v, (await lerPDF(bs, 0)).paginas); } catch (_) { dif = null; } }
+    if (dif && dif.length && !conf.falhou) conf.fidelidade.push(...dif.map((x) => 'No PDF sem fotos: ' + x));
+    setPasso('sem', dif && dif.length ? 'err' : 'ok', dif === null ? tamanho(bs.size) + '; a conferência não rodou' : dif.length ? plural(dif.length, 'diferença encontrada', 'diferenças encontradas') : tamanho(bs.size) + ', bate com o que foi preenchido');
+  } catch (e) { setPasso('sem', 'err', 'não consegui montar; o laudo completo segue normal'); }
   if (conf.falhou) setPasso('conf', 'skip', 'não rodou: ' + conf.falhou);
   else setPasso('conf', conf.fidelidade.length ? 'err' : 'ok', conf.fidelidade.length ? plural(conf.fidelidade.length, 'diferença encontrada', 'diferenças encontradas') : 'o PDF bate com o que foi preenchido');
   setPasso('visual', conf.visualRodou ? (conf.visual.length ? 'err' : 'ok') : 'skip', conf.visualRodou ? (conf.visual.length ? plural(conf.visual.length, 'ponto', 'pontos') : 'nenhum problema de aparência') : conf.visualErro || 'indisponível nesta tela');
@@ -1939,6 +1968,17 @@ async function finalizar() {
     return;
   }
   return salvarLaudo(v, blob, nome, false);
+}
+async function baixarPDFSemFotos() {
+  const v = S.v;
+  if (!v || S.busy) return;
+  if (!S.downloads) { toast('Esta tela não permite baixar arquivos. Abra o PDF pela pasta do Drive.'); return; }
+  toast('Montando o PDF sem fotos...');
+  let blob;
+  try { blob = await gerarPDF(v, null, null, { semFotos: true }); } catch (e) { toast('Não consegui montar o PDF sem fotos.'); return; }
+  const nome = (v.drive && v.drive.pdfSemNome) || nomeSemFotos(v.drive && v.drive.pdfNome ? v.drive.pdfNome : nomePDF(v));
+  try { await S.downloads.save({ filename: nome, data: blob }); }
+  catch (e) { if (e && e.code !== 'declined') toast('Não consegui baixar o PDF sem fotos' + (e && e.code ? ` (${e.code})` : '') + '.'); }
 }
 async function baixarPDF() {
   const v = S.v;
@@ -2580,6 +2620,7 @@ async function salvarLaudo(v, blob, nome, comPainel) {
   if (comPainel) {
     S.busy = { vid: v.id, titulo: 'Salvando o laudo', podeParar: false, passos: [
       { k: 'up', txt: 'Salvando o PDF na pasta da vistoria', st: 'run', det: '' },
+      { k: 'up2', txt: 'Salvando o PDF sem fotos na mesma pasta', st: 'wait', det: '' },
       { k: 'word', txt: 'Salvando o laudo editável em Word na mesma pasta', st: 'wait', det: '' },
       { k: 'copia', txt: 'Cópia de segurança dos dados no Drive', st: 'wait', det: '' },
     ] };
@@ -2605,6 +2646,20 @@ async function salvarLaudo(v, blob, nome, comPainel) {
     setPasso('up', 'skip', 'sem Drive');
     S.laudoAviso = 'O PDF ficou pronto, mas o Google Drive não está disponível agora.' + (S.downloads ? ' Baixe o arquivo e guarde na pasta da vistoria.' : ' Abra o app pelo claude.ai no computador para baixar, ou toque em Sincronizar agora quando o Drive voltar.');
   }
+  // PDF sem fotos, na mesma pasta. Se não for agora, a fila do Drive tenta de novo depois.
+  let sem = S.pdfSem && S.pdfSem.vid === v.id ? S.pdfSem : null;
+  if (!sem) { try { sem = S.pdfSem = { vid: v.id, blob: await gerarPDF(v, null, null, { semFotos: true }), nome: nomeSemFotos(nome) }; } catch (_) { sem = null; } }
+  if (sem && v.drive) {
+    v.drive.pdfSemNome = sem.nome;
+    if (driveOk) {
+      setPasso('up2', 'run');
+      try {
+        const f = await enviarArquivo(sem.blob, sem.nome, 'application/pdf', v.drive.pasta, 'laudo-vistoria-sem-fotos.pdf');
+        v.drive.pdfSem = f.id; v.drive.pdfSemPendente = false;
+        setPasso('up2', 'ok', tamanho(sem.blob.size));
+      } catch (e) { v.drive.pdfSem = ''; v.drive.pdfSemPendente = true; registrarDrive(v, { code: (e && e.code) || 'erro', msg: String((e && e.message) || '').slice(0, 200), etapa: 'pdf sem fotos' }); setPasso('up2', 'err', erroDrive(e)); }
+    } else { v.drive.pdfSem = ''; v.drive.pdfSemPendente = true; setPasso('up2', 'skip', 'sem Drive'); }
+  } else setPasso('up2', 'skip', 'não foi montado');
   if (driveOk) {
     setPasso('word', 'run');
     const rw = await salvarDocx(v, nome.replace(/\.pdf$/i, '') + '.docx');
@@ -2861,7 +2916,10 @@ async function baixarWord() {
   try { await S.downloads.save({ filename: nome, data: blob }); }
   catch (e) { if (e && e.code !== 'declined') toast('Não consegui baixar o arquivo Word' + (e && e.code ? ` (${e.code})` : '') + '.'); }
 }
-async function gerarPDF(v, progresso, pronto) {
+function nomeSemFotos(nomeDoPdf) { return String(nomeDoPdf || 'Laudo de Vistoria.pdf').replace(/\.pdf$/i, '') + ' - sem fotos.pdf'; }
+/* opcoes.semFotos: o mesmo laudo, sem as imagens, para enviar e imprimir. Os códigos das fotos continuam em cada item. */
+async function gerarPDF(v, progresso, pronto, opcoes) {
+  const semFotos = !!(opcoes && opcoes.semFotos);
   const { jsPDF } = window.jspdf;
   const cfg = S.cfg;
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
@@ -2938,9 +2996,9 @@ async function gerarPDF(v, progresso, pronto) {
   v.comodos.forEach((c) => c.itens.forEach((i) => i.fotos.forEach((code) => { if (!usados.includes(code)) usados.push(code); })));
   (v.fotosSoltas || []).forEach((code) => { if (!usados.includes(code)) usados.push(code); });
   const imgs = new Map();
-  S.pdfFotosFaltando = 0;
+  if (!semFotos) S.pdfFotosFaltando = 0;
   let k = 0;
-  for (const code of usados) {
+  for (const code of semFotos ? [] : usados) {
     const f = fotoPorCodigo(v, code);
     k++;
     progresso && progresso('img', `${k} de ${usados.length}`);
@@ -2968,6 +3026,7 @@ async function gerarPDF(v, progresso, pronto) {
   progresso && progresso('pdf', '');
 
   function grade(codes) {
+    if (semFotos) return;
     const cols = 2, gap = 6, cw = (CW - gap * (cols - 1)) / cols, ih = cw * 0.75, alt = ih + 14;
     for (let i = 0; i < codes.length; i += cols) {
       espaco(alt);
@@ -3033,6 +3092,11 @@ async function gerarPDF(v, progresso, pronto) {
   fonte('normal', 9.5, C.cinza);
   doc.text(T(`${plural(v.comodos.length, 'cômodo', 'cômodos')}  |  ${plural(nItens, 'item', 'itens')}  |  ${plural(v.fotos.length, 'foto', 'fotos')}  |  ${plural(criticos.length, 'ponto de atenção', 'pontos de atenção')}`), M, y);
   y += 5.5;
+  if (semFotos && v.fotos.length) {
+    fonte('normal', 9, C.cinza);
+    doc.splitTextToSize(T(`Versão sem fotos, para envio e impressão. As ${plural(v.fotos.length, 'foto', 'fotos')} desta vistoria, citadas pelo código em cada item, estão no laudo completo, de mesma data e versão.`), CW).forEach((ln) => { doc.text(ln, M, y); y += 4.4; });
+    y += 1;
+  }
   if (cfg.linkPastaNoLaudo && v.drive && v.drive.pasta) {
     fonte('normal', 9, C.cinza); doc.text('Fotos originais em alta resolução:', M, y);
     fonte('bold', 9, C.acento); doc.textWithLink(T('pasta da vistoria no Google Drive'), M + 50, y, { url: urlPasta(v.drive.pasta) });
@@ -3104,10 +3168,14 @@ async function gerarPDF(v, progresso, pronto) {
     if (c.observacoes) paragrafo('Observações: ' + c.observacoes, { tam: 9, estilo: 'italic', cor: C.cinza, depois: 3 });
     const codes = [];
     c.itens.forEach((i) => i.fotos.forEach((f) => { if (!codes.includes(f)) codes.push(f); }));
-    if (codes.length) { y += 2; grade(codes); }
+    if (codes.length && !semFotos) { y += 2; grade(codes); }
   }
 
-  if ((v.fotosSoltas || []).length) { secao('Outras fotos da vistoria', 'Fotos'); grade(v.fotosSoltas); }
+  if ((v.fotosSoltas || []).length) {
+    secao('Outras fotos da vistoria', 'Fotos');
+    if (semFotos) paragrafo('Fotos sem item definido: ' + v.fotosSoltas.join(', ') + '.', { tam: 9, cor: C.cinza, justo: false });
+    else grade(v.fotosSoltas);
+  }
   if (String(v.observacoesGerais || '').trim()) { secao('Observações gerais'); paragrafo(v.observacoesGerais, { tam: 10 }); }
   if (String(v.parecer || '').trim()) { secao('Considerações finais'); paragrafo(v.parecer, { tam: 10 }); }
 
@@ -3137,9 +3205,11 @@ async function gerarPDF(v, progresso, pronto) {
     doc.setPage(p);
     doc.setDrawColor(...C.linha); doc.setLineWidth(0.2); doc.line(M, H - 14, W - M, H - 14);
     fonte('normal', 7.5, C.cinza);
-    const dir = T(`${rodapeDoc(v).direita}  |  Página ${p} de ${total}`);
+    const dir = T(`${rodapeDoc(v).direita}${semFotos ? '  |  sem fotos' : ''}  |  Página ${p} de ${total}`);
     doc.text(dir, W - M, H - 10, { align: 'right' });
-    doc.text(doc.splitTextToSize(T(rodapeDoc(v).esquerda), CW - doc.getTextWidth(dir) - 6)[0] || '', M, H - 10);
+    const esq = T(rodapeDoc(v).esquerda), cabe = CW - doc.getTextWidth(dir) - 6;
+    if (semFotos && doc.getTextWidth(esq) > cabe) doc.setFontSize(Math.max(6, 7.5 * cabe / doc.getTextWidth(esq)));
+    doc.text(doc.splitTextToSize(esq, cabe)[0] || '', M, H - 10);
   }
   return doc.output('blob');
 }
@@ -3531,16 +3601,17 @@ function viewLaudo() {
     <p class="kicker"><span class="rule"></span>Fase 4 · Laudo</p>
     <div class="done-mark"><span class="ic-ok">${IC.check}</span><h2>Vistoria concluída.</h2></div>
     <p class="lede">O laudo da vistoria de ${tipo} realizada em ${esc(dataLonga(v.data))}, no imóvel situado em ${esc(v.endereco)}, foi gerado${v.drive && v.drive.pdf ? ` e arquivado na pasta desta vistoria no Google Drive, junto com ${plural(v.fotos.length, 'foto original', 'fotos originais')}` : ''}.</p>
-    <p class="lede">Imprima o laudo para a assinatura do locador e do locatário, ou envie o PDF para assinatura digital. Agradecemos o trabalho em campo.</p>
+    <p class="lede">Imprima o laudo para a assinatura do locador e do locatário, ou envie o PDF para assinatura digital. A versão sem fotos é a mais leve para enviar e imprimir; a completa traz todas as fotos. Agradecemos o trabalho em campo.</p>
     ${S.laudoAviso ? aviso(S.laudoAviso) : ''}
     ${v.conferido ? `<p class="hint">Conferência dos revisores: ${v.conferido.fidelidade === 0 ? 'o PDF bate com o que foi preenchido' : v.conferido.fidelidade ? 'salvo com diferenças apontadas' : 'fidelidade não conferida'}${v.conferido.visual === 0 ? ', sem problemas de aparência' : v.conferido.visual ? ', com pontos de aparência apontados' : ''}.</p>` : ''}
     ${viewFotosDrive(v)}
     <div class="links">
       ${v.alteradaAposLaudo ? aviso(`Esta vistoria foi alterada em ${new Date(num(v.alteradaAposLaudo.em)).toLocaleDateString('pt-BR')}, depois que o laudo foi gerado. O PDF que está na pasta não mostra essas mudanças: gere o PDF de novo.`) : ''}
       ${pastaUrl ? `<a class="btn primary block" href="${esc(pastaUrl)}" target="_blank" rel="noopener">Abrir a pasta no Google Drive</a>` : ''}
-      ${v.drive && v.drive.pdf ? `<a class="btn block" href="${esc(urlArquivo(v.drive.pdf))}" target="_blank" rel="noopener">Abrir o PDF no Drive</a>` : ''}
+      ${v.drive && v.drive.pdf ? `<a class="btn block" href="${esc(urlArquivo(v.drive.pdf))}" target="_blank" rel="noopener">Abrir o PDF completo no Drive</a>` : ''}
+      ${v.drive && v.drive.pdfSem ? `<a class="btn block" href="${esc(urlArquivo(v.drive.pdfSem))}" target="_blank" rel="noopener">Abrir o PDF sem fotos no Drive</a>` : ''}
       ${v.drive && v.drive.docx ? `<a class="btn block" href="${esc(urlArquivo(v.drive.docx))}" target="_blank" rel="noopener">Abrir o Word editável no Drive</a>` : ''}
-      ${S.downloads ? '<button class="btn block" data-act="baixar">Baixar o PDF</button><button class="btn block" data-act="baixar-word">Baixar o Word editável</button>' : ''}
+      ${S.downloads ? '<button class="btn block" data-act="baixar">Baixar o PDF completo</button><button class="btn block" data-act="baixar-sem">Baixar o PDF sem fotos</button><button class="btn block" data-act="baixar-word">Baixar o Word editável</button>' : ''}
     </div>
     ${pastaUrl ? `<p class="hint">Link da pasta: <span style="user-select:all;overflow-wrap:anywhere">${esc(pastaUrl)}</span></p>` : ''}
   </section>
@@ -3590,7 +3661,7 @@ function viewConfig() {
         <li><b>Texto das vistorias</b><span>Endereço, nomes, descrições, falas e comparações ficam num banco de dados que vem junto com este app, nos servidores do Claude, na conta do dono do app. Ele não aparece como pasta. Só a equipe convidada para o app vê as vistorias, e quem tem acesso vê todas.</span></li>
         <li><b>O que o Claude recebe</b><span>As fotos de cada lote, a fala ditada e a descrição do imóvel, para organizar o laudo. O endereço e os nomes do locador e do locatário não vão no texto enviado; na conferência visual, o Claude vê as primeiras páginas do PDF.</span></li>
         <li><b>Fotos</b><span>Guardadas no app e copiadas para a subpasta Imagens de cada vistoria, na pasta da imobiliária no Google Drive. Os arquivos enviados ao Drive ficam em nome da conta Google de quem enviou. As fotos originais podem continuar na galeria do celular.</span></li>
-        <li><b>Laudos em PDF</b><span>Na pasta de cada vistoria, no Google Drive.</span></li>
+        <li><b>Laudos</b><span>Na pasta de cada vistoria, no Google Drive: o PDF completo, o PDF sem fotos (para enviar e imprimir) e o Word editável.</span></li>
         <li><b>Cópia de segurança</b><span>A cada lote e a cada laudo, os dados da vistoria (inclusive a fala ditada) vão para a pasta "Cópias de segurança (uso interno)", dentro da pasta da imobiliária no Google Drive. Não compartilhe essa pasta com clientes.</span></li>
         <li><b>Neste aparelho</b><span>Um rascunho temporário, para não perder o que foi digitado se a internet cair. Ele some quando a vistoria é salva, ou em até 7 dias. PDFs e planilhas baixados ficam na pasta de downloads do aparelho.</span></li>
         <li><b>Se o app for apagado</b><span>O banco e as fotos guardadas no app somem. O que está no Google Drive continua lá.</span></li>
@@ -3787,6 +3858,7 @@ app.addEventListener('click', async (ev) => {
     case 'reabrir': if (v) { v.fase = 'revisao'; v.status = 'andamento'; S.aba = 'revisao'; S.laudoAviso = ''; markDirty(); render(); window.scrollTo(0, 0); } return;
     case 'baixar': return baixarPDF();
     case 'baixar-word': return baixarWord();
+    case 'baixar-sem': return baixarPDFSemFotos();
     case 'refazer': return refazer(b.dataset.val);
     case 'corrigir': return corrigir();
     case 'desfazer': return desfazerCorrecao();

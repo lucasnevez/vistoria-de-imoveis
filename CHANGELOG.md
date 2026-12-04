@@ -2,6 +2,14 @@
 
 A versão em uso aparece no app, em Configurações, no fim da página.
 
+## 1.6.0 (04/12/2026)
+
+**Laudo em duas versões de PDF**
+- Ao gerar o laudo, o app salva na mesma pasta dois PDFs: o completo, com todas as fotos, e um sem fotos, mais leve para enviar ao cliente e imprimir. O nome do segundo termina em "sem fotos".
+- O PDF sem fotos tem o mesmo texto do completo: dados, pontos de atenção, cômodos e itens, comparação, considerações finais, declaração e assinaturas. Cada item continua citando os códigos das fotos, e o resumo avisa que elas estão no laudo completo.
+- O revisor de fidelidade confere os dois arquivos com o que foi preenchido.
+- Na tela do laudo há um botão para abrir e outro para baixar cada versão. Se o PDF sem fotos não subir na hora, a fila do Drive tenta de novo sozinha.
+
 ## 1.5.1 (25/11/2026)
 
 - Correção: a versão 1.5.0 tinha um caractere especial numa linha do gerador do Word que impedia a publicação do app. Quem for instalar ou atualizar recebe direto a 1.5.1, com tudo o que a 1.5.0 trouxe.
