@@ -2,6 +2,26 @@
 
 A versão em uso aparece no app, em Configurações, no fim da página.
 
+## 1.7.0 (07/12/2026)
+
+**Editar o laudo como um documento, imprimir só em PDF**
+- A Revisão abre o laudo como um documento, na ordem em que ele sai. É só tocar em qualquer texto e corrigir no lugar: dados do imóvel, nome do cômodo, nome e descrição de cada item, observações e considerações finais. Estado, ponto de atenção e foto extra ficam no próprio item. O formulário antigo continua disponível, para adicionar e excluir itens e cômodos.
+- O arquivo Word deixou de existir. Um laudo impresso a partir do Word saiu com as palavras esticadas pela linha; o PDF sai igual em qualquer aparelho. O laudo agora é sempre em PDF, completo e sem fotos.
+
+**Laudo mais enxuto**
+- Os pontos de atenção viraram uma lista curta em duas colunas, com o nome e o estado. A descrição de cada ponto fica só no cômodo, sem repetir.
+- A descrição de cada item sai em texto corrido, não mais uma frase por linha.
+- Em Configurações dá para escolher 2, 3 ou 4 fotos por linha. Num laudo real de 143 fotos, 3 por linha reduziu o PDF completo de 53 para 31 páginas.
+- A tela do laudo mostra o total de páginas dos dois PDFs e avisa quando o completo passa de 30.
+- O resumo conta só as fotos que aparecem no laudo.
+
+**Texto do Claude**
+- A cada lote, o Claude reescreve a descrição do item em um parágrafo, sem acumular frases repetidas.
+- Dois lugares diferentes (a varanda da sala e a varanda da copa, por exemplo) não são mais juntados no mesmo cômodo ou item.
+
+**Conferência**
+- O revisor de fidelidade acha primeiro o título exato de cada item, para uma frase que começa com o nome de outro item não gerar falso alarme.
+
 ## 1.6.0 (04/12/2026)
 
 **Laudo em duas versões de PDF**
