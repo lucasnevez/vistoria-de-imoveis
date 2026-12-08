@@ -327,7 +327,7 @@ const num = (x) => (Number.isFinite(+x) ? +x : 0);
 const txtSeguro = (x, max) => (typeof x === 'string' ? x : x == null ? '' : String(x)).slice(0, max || 20000);
 const listaSegura = (x) => (Array.isArray(x) ? x : []);
 /* Descrição com várias linhas vira texto corrido no laudo: cada linha termina com ponto e todas ficam no mesmo parágrafo. */
-const corrido = (t) => String(t ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => (/[.!?;:,]$/.test(l) ? l : l + '.')).join(' ');
+const corrido = (t) => String(t ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l, i, ls) => (/[.!?;:,]$/.test(l) || (i < ls.length - 1 && !/^[A-ZÀ-Ý0-9]/.test(ls[i + 1])) ? l : l + '.')).join(' ');
 const ID_DRIVE = /^[A-Za-z0-9_-]{10,}$/;
 const RANK_ESTADO = { ruim: 0, regular: 1, bom: 2, novo: 3 };
 function plural(n, um, varios) { n = num(n); return `${n} ${n === 1 ? um : varios}`; }
@@ -1379,7 +1379,8 @@ function aplicarResultado(work, r, codesDoLote, todos, opts) {
     if (!nome) continue;
     let c = work.comodos.find((x) => norm(x.nome) === norm(nome));
     if (!c) { c = { id: uid(), nome, itens: [], observacoes: '' }; work.comodos.push(c); }
-    if (rc.observacoes && String(rc.observacoes).trim()) c.observacoes = String(rc.observacoes).trim().slice(0, 4000);
+    // Observações que a pessoa escreveu ou corrigiu à mão só mudam se ela pedir (correção falada citando o cômodo e as observações).
+    if (rc.observacoes && String(rc.observacoes).trim() && (!c.obsManual || !!(opts && opts.liberarObs && opts.liberarObs(c)))) c.observacoes = String(rc.observacoes).trim().slice(0, 4000);
     for (const ri of (Array.isArray(rc.itens) ? rc.itens : []).slice(0, 80)) {
       const inome = String((ri && ri.nome) || '').trim().slice(0, 160);
       if (!inome) continue;
@@ -1398,7 +1399,7 @@ function aplicarResultado(work, r, codesDoLote, todos, opts) {
         if (cuidado && a !== undefined && a < 2 && ((b !== undefined && b > a) || ri.estado === 'nao_se_aplica')) pedido.estado = ri.estado;
         else it.estado = ri.estado;
       }
-      if (ri.descricao && String(ri.descricao).trim() && !('descricao' in man)) it.descricao = String(ri.descricao).replace(/\s*\r?\n+\s*/g, ' ').trim().slice(0, 4000);
+      if (ri.descricao && String(ri.descricao).trim() && !('descricao' in man)) it.descricao = (/\n/.test(String(ri.descricao)) ? corrido(ri.descricao) : String(ri.descricao).trim()).slice(0, 4000);
       if (typeof ri.critico === 'boolean' && !('critico' in man)) {
         if (cuidado && it.critico && !ri.critico) pedido.critico = false;
         else it.critico = ri.critico;
@@ -1893,7 +1894,7 @@ async function corrigir() {
     const work = { comodos: v.comodos, fotosSoltas: v.fotosSoltas || [] };
     const repetidos = {};
     v.comodos.forEach((c) => c.itens.forEach((i) => { repetidos[norm(i.nome)] = (repetidos[norm(i.nome)] || 0) + 1; }));
-    aplicarResultado(work, r, [], new Set(v.fotos.map((f) => f.code)), { liberar: (it, c) => instrN.includes(norm(it.nome)) && (repetidos[norm(it.nome)] <= 1 || !c || instrN.includes(norm(c.nome))) });
+    aplicarResultado(work, r, [], new Set(v.fotos.map((f) => f.code)), { liberar: (it, c) => instrN.includes(norm(it.nome)) && (repetidos[norm(it.nome)] <= 1 || !c || instrN.includes(norm(c.nome))), liberarObs: (c) => instrN.includes(norm(c.nome)) && instrN.includes('observa') });
     const usados = new Set();
     v.comodos.forEach((c) => c.itens.forEach((i) => i.fotos.forEach((f) => usados.add(f))));
     v.fotosSoltas = [...new Set([...work.fotosSoltas, ...v.fotos.map((f) => f.code).filter((code) => !usados.has(code) && !v.fotos.find((f) => f.code === code).pendente)])];
@@ -1994,7 +1995,7 @@ async function finalizar() {
   v.conferido = { em: Date.now(), fidelidade: conf.falhou ? null : conf.fidelidade.length, visual: conf.visualRodou ? conf.visual.length : null };
   const mudEstado = conf.mudancas.filter((m) => m.campo === 'estado' || m.campo === 'critico');
   if (conf.fidelidade.length || conf.visual.length || mudEstado.length) {
-    S.conferencia = { vid: v.id, ...conf, blob, nome };
+    S.conferencia = { vid: v.id, ...conf, blob, nome, digest: digestConteudo(v) };
     markDirty();
     await flush();
     S.busy = null;
@@ -2134,10 +2135,12 @@ function aplicarRevisao(aplicar) {
   if (!v || !r || r.vid !== v.id) return;
   if (aplicar) {
     const ordem = r.correcoes.map((x, n) => ({ x, n })).filter((o) => r.marcadas[o.n]);
+    let puladas = 0;
     for (const { x } of ordem.filter((o) => o.x.campo !== 'comodo')) {
       const c = v.comodos.find((cc) => cc.id === x.cid) || v.comodos.find((cc) => norm(cc.nome) === norm(x.comodo));
       const it = c && (c.itens.find((ii) => ii.id === x.iid) || c.itens.find((ii) => norm(ii.nome) === norm(x.item)));
       if (!it) continue;
+      if ((x.campo === 'nome' || x.campo === 'descricao') && String(it[x.campo] || '') !== x.atual) { puladas++; continue; }
       if (x.campo === 'estado') it.estado = x.valorNovo;
       else if (x.campo === 'critico') it.critico = /^(true|sim|1)$/i.test(x.valorNovo);
       else it[x.campo] = x.valorNovo;
@@ -2145,8 +2148,10 @@ function aplicarRevisao(aplicar) {
     }
     for (const { x } of ordem.filter((o) => o.x.campo === 'comodo')) {
       const c = v.comodos.find((cc) => cc.id === x.cid) || v.comodos.find((cc) => norm(cc.nome) === norm(x.comodo));
-      if (c) c.nome = x.valorNovo;
+      if (c && c.nome !== x.atual) puladas++;
+      else if (c) c.nome = x.valorNovo;
     }
+    if (puladas) toast(`${plural(puladas, 'correção não foi aplicada', 'correções não foram aplicadas')}: o texto foi alterado à mão depois da sugestão.`);
     markDirty();
   }
   S.revisao = null;
@@ -3781,7 +3786,7 @@ app.addEventListener('click', async (ev) => {
     case 'editar-lote': return editarLote(+b.dataset.n);
     case 'excluir-lote': return excluirLote(+b.dataset.n);
     case 'cancelar-edicao': return cancelarEdicaoLote();
-    case 'conf-salvar': if (S.conferencia && v) { const k = S.conferencia; return salvarLaudo(v, k.blob, k.nome, true); } return;
+    case 'conf-salvar': if (S.conferencia && v) { const k = S.conferencia; if (k.digest && k.digest !== digestConteudo(v)) { S.conferencia = null; toast('A vistoria mudou depois que este PDF foi gerado. Gerando o laudo de novo.'); return finalizar(); } return salvarLaudo(v, k.blob, k.nome, true); } return;
     case 'conf-desfazer': return desfazerMudancasRevisor();
     case 'conf-gerar': S.conferencia = null; return finalizar();
     case 'conf-revisao': if (v) { S.conferencia = null; v.fase = 'revisao'; S.aba = 'revisao'; markDirty(); render(); window.scrollTo(0, 0); } return;
@@ -3885,7 +3890,7 @@ app.addEventListener('input', (ev) => {
     } else {
       const c = acharComodo(t.dataset.c); if (!c) return;
       if (tipo === 'item') { const it = c.itens.find((x) => x.id === t.dataset.i); if (!it) return; it[campo] = val.slice(0, campo === 'nome' ? 160 : 4000); marcarManual(it, campo); }
-      else c[campo] = val.slice(0, campo === 'nome' ? 160 : 4000);
+      else { c[campo] = val.slice(0, campo === 'nome' ? 160 : 4000); if (campo === 'observacoes') c.obsManual = true; }
     }
     markDirty();
     return;
@@ -3902,7 +3907,7 @@ app.addEventListener('input', (ev) => {
   if (t.dataset.c && v && t.type !== 'checkbox' && t.tagName !== 'SELECT') {
     const c = acharComodo(t.dataset.c); if (!c) return;
     if (t.dataset.i) { const it = c.itens.find((x) => x.id === t.dataset.i); if (it) { it[t.dataset.f] = t.value; marcarManual(it, t.dataset.f); } }
-    else c[t.dataset.f] = t.value;
+    else { c[t.dataset.f] = t.value; if (t.dataset.f === 'observacoes') c.obsManual = true; }
     markDirty();
   }
 });

@@ -28,6 +28,11 @@ A versão em uso aparece no app, em Configurações, no fim da página.
 - Na lista de pontos de atenção, um nome comprido primeiro diminui a letra; só é cortado se ainda assim não couber.
 - Na capa clara, a faixa abaixo do título fica dentro das margens, para a impressora não cortar.
 
+**O que a pessoa escreve à mão manda**
+- As observações de um cômodo corrigidas à mão não são mais trocadas pelo Claude quando chega um lote novo. Só mudam se a correção falada citar o cômodo e as observações.
+- Se um texto for corrigido à mão enquanto o revisor mostra uma sugestão para ele, a sugestão não passa por cima: o app avisa que ela não foi aplicada.
+- "Salvar no Drive assim mesmo" não salva mais um PDF antigo: se a vistoria mudou depois que o PDF foi gerado, o app gera o laudo de novo.
+
 **Conferência**
 - O revisor de fidelidade acha primeiro o título exato de cada item, para uma frase que começa com o nome de outro item não gerar falso alarme.
 
