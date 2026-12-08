@@ -3059,7 +3059,7 @@ async function gerarPDF(v, progresso, pronto, opcoes) {
 
   const declaracao = v.tipo === 'saida' ? cfg.declaracaoSaida : cfg.declaracaoEntrada;
   fonte('normal', 9.5);
-  const blocoAssinaturas = 25 + doc.splitTextToSize(T(declaracao), CW).length * lh(9.5) + 3 + lh(9.5) + 2 + 60;
+  const blocoAssinaturas = 25 + doc.splitTextToSize(T(declaracao), CW).length * lh(9.5) + 3 + (semFotos && usados.length ? lh(9.5) + 3 : 0) + lh(9.5) + 2 + 60;
   if (blocoAssinaturas < BASE - 22) espaco(blocoAssinaturas);
   secao('Declaração e assinaturas');
   paragrafo(declaracao, { tam: 9.5, depois: 3 });
@@ -3533,7 +3533,7 @@ function viewLaudo() {
     ${S.laudoAviso ? aviso(S.laudoAviso) : ''}
     ${v.conferido ? `<p class="hint">Conferência dos revisores: ${v.conferido.fidelidade === 0 ? 'o PDF bate com o que foi preenchido' : v.conferido.fidelidade ? 'salvo com diferenças apontadas' : 'fidelidade não conferida'}${v.conferido.visual === 0 ? ', sem problemas de aparência' : v.conferido.visual ? ', com pontos de aparência apontados' : ''}.</p>` : ''}
     ${v.paginas && v.paginas.completo ? `<p class="hint">PDF completo: ${plural(v.paginas.completo, 'página', 'páginas')}.${v.paginas.sem ? ` PDF sem fotos: ${plural(v.paginas.sem, 'página', 'páginas')}.` : ''}</p>` : ''}
-    ${v.paginas && v.paginas.completo > 30 && (num(S.cfg.fotosPorLinha) || 2) < 3 ? aviso(`O laudo completo ficou com ${v.paginas.completo} páginas. Com 3 fotos por linha ele fica bem menor: ${S.souDono ? 'mude em Configurações, Fotos por linha no laudo' : 'peça ao dono do app para mudar em Configurações'}, e gere os PDFs de novo.`) : ''}
+    ${v.paginas && v.paginas.completo > 30 && (num(S.cfg.fotosPorLinha) || 2) < 4 ? aviso(`O laudo completo ficou com ${v.paginas.completo} páginas. Com ${(num(S.cfg.fotosPorLinha) || 2) < 3 ? 3 : 4} fotos por linha ele fica menor: ${S.souDono ? 'mude em Configurações, Fotos por linha no laudo' : 'peça ao dono do app para mudar em Configurações'}, e gere os PDFs de novo.`) : ''}
     ${viewFotosDrive(v)}
     <div class="links">
       ${v.alteradaAposLaudo ? aviso(`Esta vistoria foi alterada em ${new Date(num(v.alteradaAposLaudo.em)).toLocaleDateString('pt-BR')}, depois que o laudo foi gerado. O PDF que está na pasta não mostra essas mudanças: gere o PDF de novo.`) : ''}

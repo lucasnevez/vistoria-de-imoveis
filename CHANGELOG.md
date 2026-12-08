@@ -11,8 +11,8 @@ A versão em uso aparece no app, em Configurações, no fim da página.
 **Laudo mais enxuto**
 - Os pontos de atenção viraram uma lista curta em duas colunas, com o nome e o estado. A descrição de cada ponto fica só no cômodo, sem repetir.
 - A descrição de cada item sai em texto corrido, não mais uma frase por linha.
-- Em Configurações dá para escolher 2, 3 ou 4 fotos por linha. Num laudo real de 143 fotos, 3 por linha reduziu o PDF completo de 53 para 31 páginas.
-- A tela do laudo mostra o total de páginas dos dois PDFs e avisa quando o completo passa de 30.
+- Em Configurações dá para escolher 2, 3 ou 4 fotos por linha. Num laudo real de 143 fotos, que tinha 53 páginas, o PDF completo ficou com 46 páginas com 2 por linha, 32 com 3 e 25 com 4. O PDF sem fotos caiu de 25 para 18 páginas.
+- A tela do laudo mostra o total de páginas dos dois PDFs. Quando o completo passa de 30, ela avisa e sugere colocar mais fotos por linha.
 - O resumo conta só as fotos que aparecem no laudo.
 
 **Texto do Claude**
