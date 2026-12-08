@@ -2,7 +2,7 @@
 
 A versão em uso aparece no app, em Configurações, no fim da página.
 
-## 1.7.0 (07/12/2026)
+## 1.7.0 (08/12/2026)
 
 **Editar o laudo como um documento, imprimir só em PDF**
 - A Revisão abre o laudo como um documento, na ordem em que ele sai. É só tocar em qualquer texto e corrigir no lugar: dados do imóvel, nome do cômodo, nome e descrição de cada item, observações e considerações finais. Estado, ponto de atenção e foto extra ficam no próprio item. O formulário antigo continua disponível, para adicionar e excluir itens e cômodos.
@@ -18,6 +18,15 @@ A versão em uso aparece no app, em Configurações, no fim da página.
 **Texto do Claude**
 - A cada lote, o Claude reescreve a descrição do item em um parágrafo, sem acumular frases repetidas.
 - Dois lugares diferentes (a varanda da sala e a varanda da copa, por exemplo) não são mais juntados no mesmo cômodo ou item.
+
+**Impressão conferida página por página**
+- Um laudo real de 143 fotos foi gerado e conferido página por página, no motor de impressão do Mac. O que a conferência achou foi corrigido:
+- No texto justificado, palavras como "Telha plástica" ou "Tomada externa" saíam quase grudadas. O espaço entre as palavras agora é medido do jeito que o PDF desenha.
+- O título "Outras fotos da vistoria" não fica mais sozinho no fim de uma página.
+- A legenda de cada foto usa o item do próprio cômodo, cabe em duas linhas e, se ainda sobrar texto, termina com reticências em vez de cortar no meio.
+- No PDF sem fotos, a declaração avisa que as fotos citadas estão no laudo completo, de mesma data e versão.
+- Na lista de pontos de atenção, um nome comprido primeiro diminui a letra; só é cortado se ainda assim não couber.
+- Na capa clara, a faixa abaixo do título fica dentro das margens, para a impressora não cortar.
 
 **Conferência**
 - O revisor de fidelidade acha primeiro o título exato de cada item, para uma frase que começa com o nome de outro item não gerar falso alarme.

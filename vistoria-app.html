@@ -2808,10 +2808,13 @@ async function gerarPDF(v, progresso, pronto, opcoes) {
         espaco(l);
         fonte(o.estilo || 'normal', tam, o.cor);
         const palavras = String(ln).trim().split(/\s+/).filter(Boolean);
-        const soma = palavras.reduce((a, w) => a + doc.getTextWidth(w), 0);
+        // O PDF desenha cada letra com a largura cheia, sem aproximar pares como "Te" ou "To"; a conta usa a mesma medida.
+        const largReal = (t) => doc.getStringUnitWidth(t, { doKerning: false }) * doc.getFontSize() / doc.internal.scaleFactor;
+        const esp = largReal(' ');
+        const soma = palavras.reduce((a, w) => a + largReal(w), 0);
         const vao = palavras.length > 1 ? (larg - soma) / (palavras.length - 1) : 0;
-        if (o.justo === false || idx === linhas.length - 1 || palavras.length < 3 || vao > doc.getTextWidth(' ') * 3.2) doc.text(ln, x0, y + l * 0.74);
-        else { let x = x0; for (const w of palavras) { doc.text(w, x, y + l * 0.74); x += doc.getTextWidth(w) + vao; } }
+        if (o.justo === false || idx === linhas.length - 1 || palavras.length < 3 || vao > esp * 3.2 || vao < esp * 0.6) doc.text(ln, x0, y + l * 0.74);
+        else { let x = x0; for (const w of palavras) { doc.text(w, x, y + l * 0.74); x += largReal(w) + vao; } }
         y += l;
       });
     }
@@ -2870,9 +2873,17 @@ async function gerarPDF(v, progresso, pronto, opcoes) {
   pronto && pronto('img');
   progresso && progresso('pdf', '');
 
-  function grade(codes) {
+  function altLinhaFotos() { const cols = COLS, gap = cols > 2 ? 4 : 6, cw = (CW - gap * (cols - 1)) / cols; return cw * 0.75 + (cols > 2 ? 12.5 : 14); }
+  function linhasLegenda(txt, larg, max) {
+    const ls = doc.splitTextToSize(T(txt), larg);
+    if (ls.length <= max) return ls;
+    const fica = ls.slice(0, max);
+    fica[max - 1] = (doc.splitTextToSize(fica[max - 1], larg - doc.getTextWidth('...'))[0] || '').replace(/[\s,;(]+$/, '') + '...';
+    return fica;
+  }
+  function grade(codes, legLocal) {
     if (semFotos) return;
-    const cols = COLS, gap = cols > 2 ? 4 : 6, cw = (CW - gap * (cols - 1)) / cols, ih = cw * 0.75, alt = ih + (cols > 2 ? 11 : 14);
+    const cols = COLS, gap = cols > 2 ? 4 : 6, cw = (CW - gap * (cols - 1)) / cols, ih = cw * 0.75, alt = altLinhaFotos();
     for (let i = 0; i < codes.length; i += cols) {
       espaco(alt);
       for (let j = 0; j < cols && i + j < codes.length; j++) {
@@ -2885,14 +2896,14 @@ async function gerarPDF(v, progresso, pronto, opcoes) {
           const w = im.w * r, h = im.h * r;
           doc.addImage(im.data, 'JPEG', x + (cw - w) / 2, y + (ih - h) / 2, w, h, 'f-' + code, 'FAST');
         } else { fonte('normal', 7.5, C.cinza); doc.text('Foto indisponível', x + cw / 2, y + ih / 2, { align: 'center' }); }
-        const leg = legenda.get(code);
+        const leg = (legLocal && legLocal.get(code)) || legenda.get(code);
         if (cols > 2) {
           // célula estreita: o código em cima e a legenda embaixo, em uma linha
           fonte('bold', 7, C.tinta); doc.text(code, x, y + ih + 3.4);
-          if (leg) { fonte('normal', 6.5, C.cinza); doc.text(doc.splitTextToSize(T(leg), cw)[0] || '', x, y + ih + 6.6); }
+          if (leg) { fonte('normal', 6.5, C.cinza); linhasLegenda(leg, cw, 2).forEach((ln, li) => doc.text(ln, x, y + ih + 6.6 + li * 2.8)); }
         } else {
           fonte('bold', 7.5, C.tinta); doc.text(code, x, y + ih + 4);
-          if (leg) { fonte('normal', 7.5, C.cinza); doc.splitTextToSize(T(leg), cw - 15).slice(0, 2).forEach((ln, li) => doc.text(ln, x + 14.5, y + ih + 4 + li * 3.4)); }
+          if (leg) { fonte('normal', 7.5, C.cinza); linhasLegenda(leg, cw - 15, 2).forEach((ln, li) => doc.text(ln, x + 14.5, y + ih + 4 + li * 3.4)); }
         }
       }
       y += alt;
@@ -2901,7 +2912,7 @@ async function gerarPDF(v, progresso, pronto, opcoes) {
 
   /* capa */
   doc.setFillColor(...C.capa); doc.rect(0, 0, W, 58, 'F');
-  if (estilo === 'clara') { doc.setFillColor(...C.acento); doc.rect(0, 57, W, 1.2, 'F'); }
+  if (estilo === 'clara') { doc.setFillColor(...C.acento); doc.rect(M, 57, CW, 1.2, 'F'); }
   const marca = [cfg.empresa, creciFmt(cfg.creci)].filter((s) => String(s || '').trim()).join('  ');
   if (marca) {
     doc.setDrawColor(...C.acentoCapa); doc.setLineWidth(0.7); doc.line(M, 17, M + 10, 17);
@@ -2969,6 +2980,8 @@ async function gerarPDF(v, progresso, pronto, opcoes) {
         doc.text(rot, xP + colP - lr, y + 3.6);
         fonte('normal', 9, C.tinta);
         const largN = colP - lr - 4, txtN = T(`${c.nome}, ${i.nome}`);
+        let tamN = 9;
+        while (tamN > 7 && doc.splitTextToSize(txtN, largN).length > 1) { tamN -= 0.5; doc.setFontSize(tamN); }
         const psN = doc.splitTextToSize(txtN, largN);
         doc.text(psN.length > 1 ? (doc.splitTextToSize(txtN, largN - doc.getTextWidth('...'))[0] || '') + '...' : psN[0] || '', xP, y + 3.6);
       }
@@ -3028,10 +3041,15 @@ async function gerarPDF(v, progresso, pronto, opcoes) {
     if (c.observacoes) paragrafo('Observações: ' + c.observacoes, { tam: 9, estilo: 'italic', cor: C.cinza, depois: 3 });
     const codes = [];
     c.itens.forEach((i) => i.fotos.forEach((f) => { if (!codes.includes(f)) codes.push(f); }));
-    if (codes.length && !semFotos) { y += 2; grade(codes); }
+    if (codes.length && !semFotos) {
+      const legC = new Map();
+      c.itens.forEach((i) => i.fotos.forEach((f) => { if (!legC.has(f)) legC.set(f, `${c.nome}, ${i.nome}`); }));
+      y += 2; grade(codes, legC);
+    }
   }
 
   if ((v.fotosSoltas || []).length) {
+    if (!semFotos) espaco(24 + altLinhaFotos());
     secao('Outras fotos da vistoria', 'Fotos');
     if (semFotos) paragrafo('Fotos sem item definido: ' + v.fotosSoltas.join(', ') + '.', { tam: 9, cor: C.cinza, justo: false });
     else grade(v.fotosSoltas);
@@ -3045,6 +3063,7 @@ async function gerarPDF(v, progresso, pronto, opcoes) {
   if (blocoAssinaturas < BASE - 22) espaco(blocoAssinaturas);
   secao('Declaração e assinaturas');
   paragrafo(declaracao, { tam: 9.5, depois: 3 });
+  if (semFotos && usados.length) paragrafo('As fotos citadas neste documento constam do laudo completo desta vistoria, de mesma data e versão.', { tam: 9.5, depois: 3 });
   paragrafo(`${String(cfg.cidade || '').trim() ? cfg.cidade + ', ' : ''}${dataLonga(v.data)}.`, { tam: 9.5, depois: 2 });
   espaco(58);
   y += 16;
