@@ -46,7 +46,7 @@ Este pedido é para o Claude Code. Instale o app de vistoria de imóveis na minh
    Publique sempre o arquivo baixado inteiro, pelo caminho dele no disco quando a ferramenta permitir, sem reescrever nem resumir o conteúdo.
    INSTALAÇÃO: publique o vistoria-app.html como um artifact novo, com o título "Vistoria de Imóveis" e o ícone "checklist", e com essas capacidades. Se a sua ferramenta publica a página e declara as capacidades em passos separados, faça os dois.
    ATUALIZAÇÃO: leia o meu app atual e confira que ele tem o título "Vistoria de Imóveis" e a linha const VERSAO (se não tiver, não é o app: pare e me pergunte). Compare a versão publicada com a do arquivo baixado: se forem iguais, me diga que já estou na versão mais nova e não republique; se a baixada for mais antiga, pare e me pergunte. Depois republique o arquivo baixado no mesmo artifact, para o link continuar o mesmo e as vistorias continuarem todas lá. Nunca crie um link novo nesse caso.
-   Nos dois casos, no fim confira as capacidades que ficaram declaradas no artifact. Se não forem iguais às de cima, declare essas.
+   Nos dois casos, no fim confira as capacidades que ficaram declaradas no artifact. Se não forem iguais às de cima, declare essas. A ordem dos itens não importa, e "downloads":{} é o mesmo que "downloads":true.
 5. No fim, me responda em poucas linhas: se foi instalação ou atualização, o link do app e a versão que ficou publicada (o valor de const VERSAO no arquivo). Lembre que o app é para abrir no celular, pelo aplicativo do Claude. Se foi instalação, termine com: "Criei um app novo, vazio. Se você já usava o app em outro link, não use este: me mande o link antigo que eu atualizo ele."
 ```
 
