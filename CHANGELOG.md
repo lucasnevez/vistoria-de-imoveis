@@ -24,7 +24,7 @@ A versão em uso aparece no app, em Configurações, no fim da página.
 - No texto justificado, palavras como "Telha plástica" ou "Tomada externa" saíam quase grudadas. O espaço entre as palavras agora é medido do jeito que o PDF desenha.
 - O título "Outras fotos da vistoria" não fica mais sozinho no fim de uma página.
 - A legenda de cada foto usa o item do próprio cômodo, cabe em duas linhas e, se ainda sobrar texto, termina com reticências em vez de cortar no meio.
-- No PDF sem fotos, a declaração avisa que as fotos citadas estão no laudo completo, de mesma data e versão.
+- No PDF sem fotos, a declaração que as partes assinam não diz mais "com as fotos que o acompanham": diz "com as fotos do laudo completo desta vistoria, de mesma data e versão". O PDF completo continua com o texto de Configurações, sem mudança. Se a imobiliária escreveu uma declaração própria, sem essa frase, o texto dela é mantido e o app acrescenta uma linha dizendo onde estão as fotos.
 - Na lista de pontos de atenção, um nome comprido primeiro diminui a letra; só é cortado se ainda assim não couber.
 - Na capa clara, a faixa abaixo do título fica dentro das margens, para a impressora não cortar.
 

@@ -3057,13 +3057,18 @@ async function gerarPDF(v, progresso, pronto, opcoes) {
   if (String(v.observacoesGerais || '').trim()) { secao('Observações gerais'); paragrafo(v.observacoesGerais, { tam: 10 }); }
   if (String(v.parecer || '').trim()) { secao('Considerações finais'); paragrafo(v.parecer, { tam: 10 }); }
 
-  const declaracao = v.tipo === 'saida' ? cfg.declaracaoSaida : cfg.declaracaoEntrada;
+  let declaracao = String((v.tipo === 'saida' ? cfg.declaracaoSaida : cfg.declaracaoEntrada) || '');
+  // No PDF sem fotos, quem assina não pode declarar que as fotos acompanham o papel: a frase aponta para o laudo completo.
+  const FRASE_FOTOS = 'com as fotos que o acompanham';
+  const trocouFrase = semFotos && usados.length > 0 && declaracao.includes(FRASE_FOTOS);
+  if (trocouFrase) declaracao = declaracao.replace(FRASE_FOTOS, 'com as fotos do laudo completo desta vistoria, de mesma data e versão');
+  const avisoFotos = semFotos && usados.length > 0 && !trocouFrase;
   fonte('normal', 9.5);
-  const blocoAssinaturas = 25 + doc.splitTextToSize(T(declaracao), CW).length * lh(9.5) + 3 + (semFotos && usados.length ? lh(9.5) + 3 : 0) + lh(9.5) + 2 + 60;
+  const blocoAssinaturas = 25 + doc.splitTextToSize(T(declaracao), CW).length * lh(9.5) + 3 + (avisoFotos ? lh(9.5) + 3 : 0) + lh(9.5) + 2 + 60;
   if (blocoAssinaturas < BASE - 22) espaco(blocoAssinaturas);
   secao('Declaração e assinaturas');
   paragrafo(declaracao, { tam: 9.5, depois: 3 });
-  if (semFotos && usados.length) paragrafo('As fotos citadas neste documento constam do laudo completo desta vistoria, de mesma data e versão.', { tam: 9.5, depois: 3 });
+  if (avisoFotos) paragrafo('As fotos citadas neste documento constam do laudo completo desta vistoria, de mesma data e versão.', { tam: 9.5, depois: 3 });
   paragrafo(`${String(cfg.cidade || '').trim() ? cfg.cidade + ', ' : ''}${dataLonga(v.data)}.`, { tam: 9.5, depois: 2 });
   espaco(58);
   y += 16;
