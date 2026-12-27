@@ -1,13 +1,13 @@
 # Vistoria de Imóveis
 
-**Versão atual: 1.7.0** (08/12/2026). O que mudou em cada versão está no [histórico de versões](CHANGELOG.md).
+**Versão atual: 1.8.0** (27/12/2026). O que mudou em cada versão está no [histórico de versões](CHANGELOG.md).
 
 App de vistoria de entrada e saída de aluguel que roda dentro do Claude.
 
 - As fotos são feitas no celular, em blocos de até 20.
 - Você descreve cada bloco falando, e o Claude organiza tudo por cômodo.
 - Você revisa e corrige o laudo como um documento, direto no app. Ele sai em PDF completo e em PDF sem fotos (mais leve para enviar e imprimir), com a logo e as cores da sua imobiliária, e vai para o seu Google Drive.
-- Na vistoria de saída, o app compara com a de entrada e aponta desgaste, dano e itens faltando.
+- Na vistoria de saída, o app mostra o que ainda falta conferir, compara com a de entrada e aponta desgaste, dano e itens faltando. O que não foi vistoriado aparece como não vistoriado, nunca como falta.
 
 Tudo fica na conta de quem instala: as vistorias e as fotos ficam no seu Claude, e as fotos e os laudos vão para o Google Drive de quem estiver usando o app.
 

@@ -256,7 +256,7 @@ label.btn { position: relative; }
 .cmp-row .de-para { font-size: var(--fs-s); color: var(--muted); font-variant-numeric: tabular-nums; }
 .cmp-row .sug { font-size: var(--fs-s); color: var(--stroke); }
 .sit-dano, .sit-faltando { --c: var(--bad); }
-.sit-desgaste_natural, .sit-avaliar { --c: var(--warn); }
+.sit-desgaste_natural, .sit-avaliar, .sit-nao_vistoriado { --c: var(--warn); }
 .sit-sem_alteracao, .sit-novo { --c: var(--ok); }
 .cmp-row select { max-width: 240px; border-left: 3px solid var(--c); }
 .loading-line { display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: var(--fs-s); padding: 12px 0; }
@@ -336,13 +336,13 @@ function plural(n, um, varios) { n = num(n); return `${n} ${n === 1 ? um : vario
 const ESTADOS = [['novo', 'Novo'], ['bom', 'Bom'], ['regular', 'Regular'], ['ruim', 'Ruim'], ['nao_se_aplica', 'Não se aplica']];
 const ESTADO_OK = new Set(ESTADOS.map((e) => e[0]));
 const estadoLabel = (e) => (ESTADOS.find((x) => x[0] === e) || [null, 'Sem estado'])[1];
-const SITUACOES = [['dano', 'Dano'], ['faltando', 'Item faltando'], ['desgaste_natural', 'Desgaste natural'], ['avaliar', 'A avaliar'], ['novo', 'Item novo'], ['sem_alteracao', 'Sem alteração']];
+const SITUACOES = [['dano', 'Dano'], ['faltando', 'Item faltando'], ['desgaste_natural', 'Desgaste natural'], ['avaliar', 'A avaliar'], ['nao_vistoriado', 'Não vistoriado'], ['novo', 'Item novo'], ['sem_alteracao', 'Sem alteração']];
 const SIT_OK = new Set(SITUACOES.map((s) => s[0]));
 const sitLabel = (s) => (SITUACOES.find((x) => x[0] === s) || [null, 'A avaliar'])[1];
 const FASES = ['dados', 'lotes', 'revisao', 'laudo'];
 const FASE_NOME = { dados: 'Dados', lotes: 'Lotes', revisao: 'Revisão', laudo: 'Laudo' };
 /* Versão do app: atualize junto com o CHANGELOG.md e a tag do GitHub a cada mudança. */
-const VERSAO = '1.7.0';
+const VERSAO = '1.8.0';
 /* Marca de quem fornece o app, em lugar discreto (fim das Configurações e rodapé do PDF). Vazio = não aparece. */
 const AGENCIA = { nome: '', site: '' };
 const MAX_FOTOS = 20;
@@ -1364,6 +1364,8 @@ function promptLote(v, work, n, fotos, texto, parte, de, comImagens) {
     '6. Use "critico": true para dano, defeito, vazamento, infiltração, mofo, item quebrado ou faltando.',
     '7. Devolva só os cômodos que este lote tocou e, dentro deles, só os itens novos ou alterados.',
     '8. Se faltou algo importante para o laudo (estado de um item citado sem detalhe, foto que não dá para identificar), escreva uma pergunta curta em "duvidas".',
+    ...(e ? ['9. A lista da vistoria de ENTRADA serve só para usar os mesmos nomes. Não registre um item dela que não foi citado na fala nem aparece com clareza nas fotos.',
+      '10. Se a fala disser que um item da entrada foi retirado, sumiu ou não está mais no imóvel, registre esse item com o mesmo nome, "estado": "nao_se_aplica", "critico": true e a descrição dizendo que ele consta da entrada e não foi localizado na saída.'] : []),
     '',
     'Responda apenas com JSON neste formato:',
     '{"comodos":[{"nome":"Cozinha","observacoes":"","itens":[{"nome":"Torneira da pia","estado":"ruim","descricao":"Torneira metálica cromada, com vazamento contínuo na base.","fotos":["L01-F02"],"critico":true}]}],"fotosSemItem":[],"resumo":"Uma frase sobre o que este lote registrou.","duvidas":[]}',
@@ -1458,63 +1460,195 @@ function guardarSemClaude(v, n, texto, codes) {
   v.fotosSoltas = (v.fotosSoltas || []).filter((f) => !codes.includes(f));
   return [{ comodo: c.nome, item: it.nome, estado: '', critico: false, novo: true }];
 }
+/* ---------- saída: o que falta conferir e a comparação com a entrada ---------- */
+const chaveItem = (c, i) => norm(c) + '|' + norm(i);
+/* Numera os itens de uma vistoria (E1, E2... na entrada; S1, S2... na saída), para a comparação não depender de nomes. */
+function listarItens(comodos, letra) {
+  const out = [], vezes = new Map();
+  const ord = (k) => { vezes.set(k, (vezes.get(k) || 0) + 1); return vezes.get(k); };
+  (comodos || []).forEach((c) => (c.itens || []).forEach((i) => out.push({ ord: ord(chaveItem(c.nome, i.nome)), id: i.id || '', cod: letra + (out.length + 1), c: c.nome, i: i.nome, estado: i.estado || '', descricao: i.descricao || '', critico: !!i.critico, k: chaveItem(c.nome, i.nome) })));
+  return out;
+}
+/* "Não se aplica" na entrada quer dizer que o item não existe no imóvel. Leituras e chaves ficam: sempre precisam ser conferidas. */
+const precisaConferir = (x) => x.estado !== 'nao_se_aplica' || norm(x.c) === 'medidores e chaves';
+/* O item não virou registro na saída, mas a observação do cômodo fala dele. */
+function citadoNaObservacao(v, x) {
+  const alvo = norm(x.i);
+  return !!alvo && v.comodos.some((c) => norm(c.nome) === norm(x.c) && (' ' + norm(c.observacoes) + ' ').includes(' ' + alvo + ' '));
+}
+/* Itens da entrada que ainda não têm registro na saída. */
+function faltaConferir(v, e) {
+  if (!v || v.tipo !== 'saida' || !e) return [];
+  const saida = new Map();
+  listarItens(v.comodos, 'S').forEach((x) => saida.set(x.k, (saida.get(x.k) || 0) + 1));
+  const resolvidos = new Set();
+  if (v.comparacao && v.comparacao.entradaId === e.id) for (const x of v.comparacao.itens) {
+    if (x.kE && ((x.kS && x.kS !== x.kE && saida.has(x.kS)) || (x.manual && x.situacao !== 'nao_vistoriado'))) resolvidos.add(x.kE);
+  }
+  return listarItens(e.comodos, 'E').filter((x) => {
+    const n = saida.get(x.k) || 0;
+    if (n > 0) { saida.set(x.k, n - 1); return false; }
+    return precisaConferir(x) && !resolvidos.has(x.k) && !citadoNaObservacao(v, x);
+  });
+}
+const REGRA_COMP = 2;
+/* Comparação que precisa ser refeita: não existe, o relatório mudou, é de outra entrada ou é de uma versão que confundia "não vistoriado" com "faltando". */
+function comparacaoVencida(v, e) {
+  const c = v.comparacao;
+  return !c || !!c.desatualizada || c.entradaId !== e.id || (v.status !== 'concluida' && c.regra !== REGRA_COMP);
+}
+const naoVistoriados = (v) => ((v.comparacao && v.comparacao.itens) || []).filter((x) => x.situacao === 'nao_vistoriado');
+/* Pede ao modelo mais capaz; se o limite de uso dele acabou, tenta uma vez com o modelo comum em vez de travar a vistoria. */
+async function claudeCuidadoso(prompt, signal) {
+  try { return await S.sample.json(prompt, { signal, model: 'claude-opus-5-6', modelTier: 'complex', cache: false }); }
+  catch (err) {
+    if (!err || err.code !== 'rate_limited' || (signal && signal.aborted)) throw err;
+    return S.sample.json(prompt, { signal, modelTier: 'default', cache: false });
+  }
+}
 async function compararComEntrada(v, e, signal) {
+  const lE = listarItens(e.comodos, 'E'), lS = listarItens(v.comodos, 'S');
+  const obs = (comodos) => (comodos || []).filter((c) => String(c.observacoes || '').trim()).map((c) => ({ comodo: c.nome, observacoes: c.observacoes }));
+  const paraJSON = (l) => JSON.stringify(l.map((x) => ({ codigo: x.cod, comodo: x.c, item: x.i, estado: x.estado, descricao: x.descricao, critico: x.critico })));
   const linhas = cabecalhoPrompt(v);
   linhas.push('',
     `Compare a vistoria de ENTRADA (${dataCurta(e.data)}) com a vistoria de SAÍDA (${dataCurta(v.data)}) deste imóvel.`,
-    '', 'ENTRADA (JSON):', relatorioJSON(e.comodos || [], false),
-    '', 'SAÍDA (JSON):', relatorioJSON(v.comodos, false),
+    '', 'Itens da ENTRADA (JSON):', paraJSON(lE), 'Observações dos cômodos na entrada:', JSON.stringify(obs(e.comodos)),
+    '', 'Itens da SAÍDA (JSON):', paraJSON(lS), 'Observações dos cômodos na saída:', JSON.stringify(obs(v.comodos)),
     '',
-    'Para cada item que aparece em uma das duas vistorias, classifique a "situacao":',
-    '- "sem_alteracao": mesmo estado da entrada.',
+    'Relacione cada item da entrada com o item da saída que é a mesma coisa no mesmo lugar, mesmo que o nome seja um pouco diferente (Quarto 1 e Quarto principal, por exemplo). Leia as descrições, não só o estado. Para cada item, escolha a "situacao":',
+    '- "sem_alteracao": mesmo estado da entrada e nenhuma diferença relevante na descrição.',
     '- "desgaste_natural": piora compatível com o uso normal ao longo do tempo (pintura gasta, pequenos riscos, desbotamento).',
     '- "dano": piora além do uso normal (quebra, furo, mancha forte, falta de limpeza, alteração sem autorização).',
-    '- "faltando": item que existia na entrada e não aparece ou foi retirado na saída.',
-    '- "novo": item que não existia na entrada.',
+    '- "faltando": só quando a SAÍDA diz que o item foi retirado, não está mais no imóvel ou está incompleto.',
+    '- "nao_vistoriado": item da entrada de que a saída não fala. A falta de registro não prova que o item sumiu: nunca use "faltando" nem "dano" nesse caso.',
+    '- "novo": item da saída que não existia na entrada.',
     '- "avaliar": quando a informação não basta para decidir.',
-    'Relacione itens com nomes parecidos (Quarto 1 e Quarto principal, por exemplo). Em "explicacao", diga em uma ou duas frases o que mudou. Em "sugestao", escreva uma sugestão prudente para a imobiliária, como "Sem cobrança", "Reparo ou reposição pelo locatário" ou "Avaliar com o proprietário". É só uma sugestão, sem tom jurídico.',
-    'Em "resumo", duas a quatro frases sobre o resultado geral da comparação.',
+    'Nenhum código pode ficar de fora. Os itens sem alteração vão em "iguais", só com o par de códigos. Todos os outros vão em "itens". Deixe "entrada" vazio ("") no item novo e "saida" vazio ("") no item sem registro na saída.',
+    'Em "explicacao", diga em uma ou duas frases o que mudou, sem citar os códigos. Em "sugestao", escreva uma sugestão prudente para a imobiliária, como "Sem cobrança", "Reparo ou reposição pelo locatário" ou "Avaliar com o proprietário". É só uma sugestão, sem tom jurídico.',
+    'Em "resumo", duas a quatro frases sobre o resultado geral, sem citar códigos e sem falar dos itens não vistoriados: o app informa esses à parte.',
     '',
     'Responda apenas com JSON neste formato:',
-    '{"resumo":"...","itens":[{"comodo":"Cozinha","item":"Torneira da pia","entrada":"bom","saida":"ruim","situacao":"dano","explicacao":"...","sugestao":"Reparo ou reposição pelo locatário"}]}',
-    'Valores de "entrada" e "saida": "novo", "bom", "regular", "ruim", "nao_se_aplica" ou "" quando o item não existe naquela vistoria.');
-  const r = await S.sample.json(linhas.join('\n'), { signal, modelTier: 'default', cache: false });
+    '{"resumo":"...","iguais":[["E1","S1"]],"itens":[{"entrada":"E2","saida":"S3","situacao":"dano","explicacao":"...","sugestao":"Reparo ou reposição pelo locatário"},{"entrada":"E4","saida":"","situacao":"nao_vistoriado","explicacao":"","sugestao":""}]}');
+  const r = await claudeCuidadoso(linhas.join('\n'), signal);
   if (!r || !Array.isArray(r.itens)) throw { code: 'invalid_json' };
-  const manuais = {};
-  ((v.comparacao && v.comparacao.itens) || []).forEach((x) => { if (x.manual) manuais[norm(x.comodo) + '|' + norm(x.item)] = x; });
-  v.comparacao = {
-    em: Date.now(), entradaId: e.id, desatualizada: false,
-    resumo: String(r.resumo || '').trim(),
-    itens: r.itens.filter((x) => x && (x.item || x.comodo)).map((x) => ({
-      id: uid(),
-      comodo: String(x.comodo || '').trim(),
-      item: String(x.item || '').trim(),
-      entrada: ESTADO_OK.has(x.entrada) ? x.entrada : '',
-      saida: ESTADO_OK.has(x.saida) ? x.saida : '',
-      situacao: SIT_OK.has(x.situacao) ? x.situacao : 'avaliar',
-      explicacao: String(x.explicacao || '').trim(),
-      sugestao: String(x.sugestao || '').trim(),
-    })),
+  montarComparacao(v, e, r, lE, lS);
+  if (String(v.parecer || '').trim()) v.parecerDesatualizado = true;
+}
+/* O Claude propõe; quem garante é o app: todo item das duas vistorias aparece, e item sem registro na saída nunca vira falta nem dano. */
+function montarComparacao(v, e, r, lE, lS) {
+  const cod = (x) => String(x ?? '').trim().toUpperCase();
+  const mE = new Map(lE.map((x) => [x.cod, x])), mS = new Map(lS.map((x) => [x.cod, x]));
+  // Mesmo cômodo e mesmo nome: o par é certo, não depende do Claude.
+  const parE = new Map(), parS = new Map();
+  for (const a of lE) { const b = lS.find((x) => x.k === a.k && !parS.has(x)); if (b) { parE.set(a, b); parS.set(b, a); } }
+  const manuais = new Map();
+  ((v.comparacao && v.comparacao.entradaId === e.id && v.comparacao.itens) || []).forEach((x) => { if (x.manual) manuais.set(chaveItem(x.comodo, x.item) + '#' + (x.ord || 1), x); });
+  const brutos = [
+    ...r.itens.filter((x) => x && typeof x === 'object').map((x) => ({ a: cod(x.entrada), b: cod(x.saida), situacao: x.situacao, explicacao: x.explicacao, sugestao: x.sugestao })),
+    ...(Array.isArray(r.iguais) ? r.iguais : []).filter(Array.isArray).map((p) => ({ a: cod(p[0]), b: cod(p[1]), situacao: 'sem_alteracao', explicacao: '', sugestao: '' })),
+  ].sort((x, y) => (y.a && y.b ? 1 : 0) - (x.a && x.b ? 1 : 0)); // primeiro os pares completos
+  const itens = [], vistosE = new Set(), vistosS = new Set(), pares = new Set();
+  let resumoSuspeito = false;
+  const por = (a, b, situacao, explicacao, sugestao) => {
+    const ref = a || b;
+    const x = { id: uid(), comodo: ref.c, item: ref.i, entrada: a ? a.estado : '', saida: b ? b.estado : '', situacao, explicacao: String(explicacao || '').trim().slice(0, 1200), sugestao: String(sugestao || '').trim().slice(0, 300), kE: a ? a.k : '', kS: b ? b.k : '', iS: b ? b.id : '', ord: ref.ord };
+    if (a && b && a.k !== b.k) x.naSaida = `${b.c}, ${b.i}`;
+    if (a) vistosE.add(a);
+    if (b) vistosS.add(b);
+    itens.push(x);
   };
-  const mapaEstados = (lst) => { const m = new Map(); (lst || []).forEach((c) => (c.itens || []).forEach((i) => m.set(norm(c.nome) + '|' + norm(i.nome), { c: c.nome, i: i.nome, estado: i.estado || '' }))); return m; };
-  const me = mapaEstados(e.comodos), ms = mapaEstados(v.comodos);
-  const vistos = new Set();
-  for (const x of v.comparacao.itens) {
-    const k = norm(x.comodo) + '|' + norm(x.item);
-    vistos.add(k);
-    if (me.has(k)) x.entrada = me.get(k).estado;
-    if (ms.has(k)) x.saida = ms.get(k).estado;
-    const a = RANK_ESTADO[x.entrada], b = RANK_ESTADO[x.saida];
-    if (a !== undefined && b !== undefined && b < a && x.situacao === 'sem_alteracao') { x.situacao = 'avaliar'; x.explicacao = (x.explicacao ? x.explicacao + ' ' : '') + 'O estado registrado na saída é pior que o da entrada: confira.'; }
-    x.explicacao = x.explicacao.slice(0, 1200); x.sugestao = x.sugestao.slice(0, 300);
+  for (const x of brutos) {
+    let a = mE.get(x.a) || null, b = mS.get(x.b) || null, trocou = false;
+    if (!a && b && parS.has(b)) { a = parS.get(b); trocou = true; }
+    if (a && parE.has(a)) { if (b && b !== parE.get(a)) trocou = true; b = parE.get(a); }
+    else if (a && b && parS.has(b)) { b = null; trocou = true; }
+    if (!a && !b) continue;
+    const id = (a ? a.cod : '') + '-' + (b ? b.cod : '');
+    if (pares.has(id)) continue;
+    // Um item da entrada que já tem par não volta como "sem registro".
+    if (a && !b && vistosE.has(a)) continue;
+    if (!a && b && vistosS.has(b)) continue;
+    pares.add(id);
+    let sit = SIT_OK.has(x.situacao) ? x.situacao : 'avaliar', exp = x.explicacao, sug = x.sugestao;
+    if (a && !b) {
+      if (!precisaConferir(a)) { vistosE.add(a); continue; }
+      if (!citadoNaObservacao(v, a) || trocou) { if (sit !== 'nao_vistoriado') resumoSuspeito = true; sit = 'nao_vistoriado'; }
+      else if (sit === 'novo') sit = 'avaliar';
+      if (sit === 'nao_vistoriado') { exp = ''; sug = ''; }
+    } else if (!a) {
+      if (sit !== 'novo') { sit = 'avaliar'; sug = 'Avaliar com o proprietário'; exp = 'Este item não foi encontrado na vistoria de entrada. Confira antes de concluir.'; resumoSuspeito = true; }
+    } else {
+      if (trocou || sit === 'novo' || sit === 'nao_vistoriado') { sit = 'avaliar'; sug = ''; exp = 'A comparação automática não foi segura para este item. Confira com a vistoria de entrada.'; }
+      const ra = RANK_ESTADO[a.estado], rb = RANK_ESTADO[b.estado];
+      if (sit === 'sem_alteracao' && ((ra !== undefined && rb !== undefined && rb < ra) || (b.critico && !a.critico))) { sit = 'avaliar'; exp = (exp ? exp + ' ' : '') + (rb < ra ? 'O estado registrado na saída é pior que o da entrada: confira.' : 'Este item é ponto de atenção na saída e não era na entrada: confira.'); }
+    }
+    por(a, b, sit, exp, sug);
   }
-  const orfas = v.comparacao.itens.filter((x) => x.saida && !ms.has(norm(x.comodo) + '|' + norm(x.item)));
-  for (const [k, o] of ms) {
-    if (vistos.has(k) || orfas.some((x) => norm(x.item) === norm(o.i))) continue;
-    const ent = me.has(k) ? me.get(k).estado : '';
-    v.comparacao.itens.push({ id: uid(), comodo: o.c, item: o.i, entrada: ent, saida: o.estado, situacao: me.has(k) && ent === o.estado ? 'sem_alteracao' : 'avaliar', explicacao: me.has(k) && ent === o.estado ? 'Mesmo estado registrado na entrada.' : 'Este item não foi comparado automaticamente. Confira com a vistoria de entrada.', sugestao: '' });
+  // O que o Claude deixou de fora entra aqui, sempre à vista de quem revisa.
+  const naoComparado = 'Este item não foi comparado automaticamente. Confira com a vistoria de entrada.';
+  for (const a of lE) {
+    if (vistosE.has(a)) continue;
+    const b = parE.get(a) || null;
+    if (b) por(a, b, 'avaliar', naoComparado, '');
+    else if (precisaConferir(a)) por(a, null, citadoNaObservacao(v, a) ? 'avaliar' : 'nao_vistoriado', citadoNaObservacao(v, a) ? naoComparado : '', '');
   }
-  v.comparacao.itens = v.comparacao.itens.map((x) => { const m = manuais[norm(x.comodo) + '|' + norm(x.item)]; return m ? { ...x, situacao: m.situacao, explicacao: m.explicacao, manual: true } : x; });
+  for (const b of lS) if (!vistosS.has(b)) por(null, b, 'avaliar', naoComparado, '');
+  // O que a pessoa escolheu à mão manda, com duas exceções: a escolha feita quando o item ainda não tinha registro cai quando ele
+  // enfim é registrado, e "faltando" ou "dano" que ela não escolheu (só mexeu no texto, ou veio de versão antiga) não vale sem registro.
+  const finais = itens.map((x) => {
+    const m = manuais.get(chaveItem(x.comodo, x.item) + '#' + (x.ord || 1));
+    if (!m || (x.kS && !m.kS && !m.saida) || (x.kS && m.situacao === 'nao_vistoriado')) return x;
+    if (x.situacao === 'nao_vistoriado' && !m.manualSit && ['faltando', 'dano'].includes(m.situacao)) return x;
+    return { ...x, situacao: m.situacao, explicacao: m.explicacao, sugestao: m.situacao === x.situacao ? x.sugestao : '', manual: true, manualSit: !!m.manualSit };
+  });
+  v.comparacao = { em: Date.now(), entradaId: e.id, desatualizada: false, regra: REGRA_COMP, resumo: resumoSuspeito ? '' : String(r.resumo || '').trim().slice(0, 3000), itens: finais };
+}
+/* Na revisão a pessoa (ou o revisor) ainda muda nome e estado dos itens: a comparação acompanha, para o laudo não se contradizer. Devolve quantos mudaram. */
+function sincronizarComparacao(v) {
+  const c = v.comparacao;
+  if (v.tipo !== 'saida' || !c || c.desatualizada || c.regra !== REGRA_COMP) return 0;
+  const atuais = new Map(listarItens(v.comodos, 'S').map((x) => [x.id, x])), usados = new Set();
+  let n = 0;
+  // Se o estado muda, a classificação de antes fica guardada: volta sozinha se a pessoa desfizer a mudança.
+  const mudarSaida = (x, estado, texto) => {
+    n++;
+    if (!x.antes) x.antes = { saida: x.saida, situacao: x.situacao, explicacao: x.explicacao, sugestao: x.sugestao };
+    x.saida = estado;
+    if (x.manual || !x.kE) return;
+    if (estado === x.antes.saida) { Object.assign(x, x.antes); delete x.antes; return; }
+    x.situacao = 'avaliar'; x.explicacao = texto; x.sugestao = '';
+  };
+  c.itens = c.itens.filter((x) => {
+    if (!x.iS) return true;
+    const b = atuais.get(x.iS);
+    if (!b) {
+      n++;
+      if (!x.kE) return false;
+      Object.assign(x, { iS: '', kS: '', saida: '', situacao: 'nao_vistoriado', explicacao: '', sugestao: '', manual: false, manualSit: false });
+      delete x.naSaida; delete x.antes;
+      return true;
+    }
+    usados.add(b.id);
+    if (b.k !== x.kS) { x.kS = b.k; if (x.kE) x.naSaida = `${b.c}, ${b.i}`; else { x.comodo = b.c; x.item = b.i; } }
+    if (x.kE && x.kE === b.k) delete x.naSaida;
+    if (b.estado !== x.saida) mudarSaida(x, b.estado, 'O estado na saída foi definido na revisão do laudo. A avaliar em relação à entrada.');
+    return true;
+  });
+  for (const b of atuais.values()) if (!usados.has(b.id)) { n++; c.itens.push({ id: uid(), comodo: b.c, item: b.i, entrada: '', saida: b.estado, situacao: 'avaliar', explicacao: 'Item acrescentado na revisão do laudo. A avaliar em relação à entrada.', sugestao: '', kE: '', kS: b.k, iS: b.id, ord: b.ord }); }
+  // Item que ganhou, na revisão, o mesmo nome de um que estava sem registro na saída: é o mesmo item, numa linha só.
+  for (const x of c.itens) {
+    if (!x.kE || x.iS) continue;
+    const solta = c.itens.find((y) => !y.kE && y.iS && y.kS === x.kE);
+    if (!solta) continue;
+    n++;
+    const igual = solta.saida === x.entrada && !!x.entrada;
+    Object.assign(x, { iS: solta.iS, kS: solta.kS, saida: solta.saida, situacao: 'avaliar', explicacao: igual ? 'Mesmo estado da entrada, registrado na revisão do laudo. A avaliar em relação à entrada.' : 'Item registrado na revisão do laudo. A avaliar em relação à entrada.', sugestao: '', manual: false, manualSit: false });
+    solta.fora = true;
+  }
+  c.itens = c.itens.filter((y) => !y.fora);
+  if (n) { c.resumo = ''; if (String(v.parecer || '').trim()) v.parecerDesatualizado = true; }
+  return n;
 }
 async function escreverParecer(v, signal) {
   const linhas = cabecalhoPrompt(v);
@@ -1526,7 +1660,14 @@ async function escreverParecer(v, signal) {
     'Sem prometer nada, sem juízo jurídico, sem travessão, sem markdown, sem título, e sem expressões como "conforme relato do vistoriador". Responda só com o parágrafo.',
     '', 'Relatório (JSON):', relatorioJSON(v.comodos, false),
     '', 'Pontos de atenção:', criticos.length ? criticos.join('\n') : 'Nenhum item marcado como crítico.');
-  if (v.comparacao && v.comparacao.resumo) linhas.push('', 'Resumo da comparação com a entrada:', v.comparacao.resumo);
+  const ent = v.tipo === 'saida' ? entradaDe(v) : null;
+  if (ent && !comparacaoVencida(v, ent)) {
+    const mud = v.comparacao.itens.filter((x) => !['sem_alteracao', 'nao_vistoriado'].includes(x.situacao)).slice(0, 80);
+    if (v.comparacao.resumo) linhas.push('', 'Resumo da comparação com a entrada:', v.comparacao.resumo);
+    if (mud.length) linhas.push('', 'Diferenças em relação à entrada:', mud.map((x) => `${x.comodo}, ${x.item}: ${sitLabel(x.situacao)}. ${x.explicacao || ''}`).join('\n'));
+    const nv = naoVistoriados(v).length;
+    if (nv) linhas.push('', `${plural(nv, 'item da entrada não foi conferido', 'itens da entrada não foram conferidos')} na saída. Diga isso em uma frase, sem tratar como falta nem dano.`);
+  }
   if (v.observacoesGerais) linhas.push('', 'Observações gerais do vistoriador:', v.observacoesGerais);
   const { text } = await S.sample(linhas.join('\n'), { signal, modelTier: 'default', cache: false });
   v.parecer = String(text || '').trim().replace(/^["“]+|["”]+$/g, '').replace(/\s*[—–]\s*/g, ', ');
@@ -1565,6 +1706,7 @@ function normalizarVistoria(d, id) {
     delete dr.pastaUrl; delete dr.pdfUrl;
     v.drive = dr;
     if (v.comparacao && (typeof v.comparacao !== 'object' || !Array.isArray(v.comparacao.itens))) v.comparacao = null;
+    if (v.comparacao) v.comparacao.itens = v.comparacao.itens.filter((x) => x && typeof x === 'object');
     return v;
   } catch (_) { return null; }
 }
@@ -1809,24 +1951,26 @@ async function consolidar() {
   v.fase = 'revisao'; S.aba = 'revisao';
   markDirty();
   const e = v.tipo === 'saida' ? entradaDe(v) : null;
-  const fazComp = !!(e && (!v.comparacao || v.comparacao.desatualizada || v.comparacao.entradaId !== e.id));
-  const fazParecer = !String(v.parecer || '').trim() || (!!v.parecerDesatualizado && !v.parecerManual);
+  const fazComp = !!(e && comparacaoVencida(v, e));
+  const parecerVencido = !String(v.parecer || '').trim() || (!!v.parecerDesatualizado && !v.parecerManual);
+  const fazParecer = parecerVencido || (fazComp && !v.parecerManual);
+  let comparou = false;
   if (!S.sample || (!fazComp && !fazParecer)) { render(); window.scrollTo(0, 0); return; }
   const ctl = new AbortController();
   const passos = [];
-  if (fazComp) passos.push({ k: 'comp', txt: 'Comparando com a vistoria de entrada', st: 'run', det: '' });
+  if (fazComp) passos.push({ k: 'comp', txt: 'Comparando com a vistoria de entrada', st: 'run', det: 'pode levar uns 2 minutos' });
   if (fazParecer) passos.push({ k: 'parecer', txt: 'Escrevendo as considerações finais', st: fazComp ? 'wait' : 'run', det: '' });
   S.busy = { vid: v.id, titulo: 'Consolidando a vistoria', passos, ctl, podeParar: true };
   render();
   if (fazComp) {
-    try { await compararComEntrada(v, e, ctl.signal); setPasso('comp', 'ok', ''); delete S.avisos['comp-' + v.id]; }
+    try { await compararComEntrada(v, e, ctl.signal); comparou = true; setPasso('comp', 'ok', ''); delete S.avisos['comp-' + v.id]; }
     catch (err) {
       setPasso('comp', 'err', erroClaude(err));
       if (err.code === 'cancelled') { S.busy = null; render(); return; }
       S.avisos['comp-' + v.id] = 'Não consegui comparar com a entrada. ' + erroClaude(err);
     }
   }
-  if (fazParecer) {
+  if (parecerVencido || (fazParecer && comparou)) {
     setPasso('parecer', 'run');
     try { await escreverParecer(v, ctl.signal); setPasso('parecer', 'ok', ''); delete S.avisos['parecer-' + v.id]; }
     catch (err) {
@@ -1930,6 +2074,7 @@ async function finalizar() {
   if (S.v !== v || S.busy) return;
   if (!window.jspdf || !window.jspdf.jsPDF) { setMsg('aprovar', 'A parte que monta o PDF não carregou. Recarregue a página e tente de novo.', 'bad'); return; }
   await flush();
+  sincronizarComparacao(v);
   v.fase = 'laudo'; S.aba = 'laudo'; S.laudoAviso = ''; S.laudoErro = '';
   markDirty();
   const faltam = v.fotos.filter((f) => !f.drive && !f.pendente);
@@ -2070,8 +2215,11 @@ function checagens(v) {
       if (String(i.descricao || '').trim().length < 12) p.push(`${c.nome}, ${i.nome}: a descrição está curta demais para um laudo.`);
     });
   });
-  if (v.tipo === 'saida' && entradaDe(v) && (!v.comparacao || v.comparacao.desatualizada || v.comparacao.entradaId !== entradaDe(v).id)) p.push('A comparação com a vistoria de entrada está faltando ou desatualizada. Use "Comparar com a entrada" (ou "Comparar de novo").');
+  if (v.tipo === 'saida' && entradaDe(v) && comparacaoVencida(v, entradaDe(v))) p.push('A comparação com a vistoria de entrada está faltando ou desatualizada. Use "Comparar com a entrada" (ou "Comparar de novo").');
+  const nv = v.tipo === 'saida' && entradaDe(v) ? (comparacaoVencida(v, entradaDe(v)) ? faltaConferir(v, entradaDe(v)).map((x) => `${x.c}, ${x.i}`) : naoVistoriados(v).map((x) => `${x.comodo}, ${x.item}`)) : [];
+  if (nv.length) p.push(`${plural(nv.length, 'item da entrada não foi vistoriado', 'itens da entrada não foram vistoriados')} na saída: ${nv.slice(0, 12).join('; ')}${nv.length > 12 ? ` e mais ${nv.length - 12}` : ''}. Confira no imóvel e registre em outro lote. Sem isso, o laudo sai com ${nv.length === 1 ? 'esse item' : 'esses itens'} como "Não vistoriado".`);
   if (!String(v.parecer || '').trim()) p.push('As considerações finais estão vazias.');
+  else if (v.tipo === 'saida' && v.parecerDesatualizado) p.push('As considerações finais foram escritas antes da última mudança. Leia de novo e corrija, ou peça para reescrever.');
   if (v.fotos.some((f) => f.pendente)) p.push('Há fotos de um lote que ainda não foi processado.');
   return p;
 }
@@ -2090,7 +2238,7 @@ async function revisorClaude(v, signal) {
     '', 'Responda apenas com JSON neste formato:',
     '{"resumo":"Uma ou duas frases sobre o laudo.","correcoes":[{"comodo":"Cozinha","item":"Torneira da pia","campo":"estado","valorNovo":"ruim","motivo":"A descrição fala em vazamento."}]}',
     'Valores de "campo": "nome" (renomear o item), "estado", "descricao", "critico" ("true" ou "false") ou "comodo" (renomear o cômodo, com "item" vazio). Valores de estado: "novo", "bom", "regular", "ruim" ou "nao_se_aplica". Use uma lista vazia quando estiver tudo no padrão.');
-  const r = await S.sample.json(linhas.join('\n'), { signal, modelTier: 'default', cache: false });
+  const r = await claudeCuidadoso(linhas.join('\n'), signal);
   if (!r || typeof r !== 'object' || !Array.isArray(r.correcoes)) throw { code: 'invalid_json' };
   const campos = new Set(['nome', 'estado', 'descricao', 'critico', 'comodo']);
   const correcoes = r.correcoes
@@ -2114,11 +2262,14 @@ async function revisarLaudo() {
   await flush();
   S.aba = 'revisao'; S.revisao = null; S.conferencia = null;
   S.aprovado = fotografarPreenchimento(v);
+  const mudou = sincronizarComparacao(v);
+  if (mudou) markDirty();
   const pontos = checagens(v);
+  if (mudou) pontos.push(`${plural(mudou, 'item mudou', 'itens mudaram')} na revisão depois da comparação com a entrada. Confira a comparação ou use "Comparar de novo".`);
   let rev = { resumo: '', correcoes: [] }, erro = '';
   if (S.sample) {
     const ctl = new AbortController();
-    S.busy = { vid: v.id, titulo: 'Revisando o laudo antes do PDF', ctl, podeParar: true, passos: [{ k: 'rev', txt: 'Revisor conferindo a padronização do laudo', st: 'run', det: 'costuma levar menos de um minuto' }] };
+    S.busy = { vid: v.id, titulo: 'Revisando o laudo antes do PDF', ctl, podeParar: true, passos: [{ k: 'rev', txt: 'Revisor conferindo a padronização do laudo', st: 'run', det: 'pode levar uns 2 minutos' }] };
     render();
     try { rev = await revisorClaude(v, ctl.signal); }
     catch (e) { if (e.code === 'cancelled') { S.busy = null; render(); return; } erro = erroClaude(e); }
@@ -3000,7 +3151,7 @@ async function gerarPDF(v, progresso, pronto, opcoes) {
     secao('Comparativo com a vistoria de entrada', e ? `Entrada de ${dataCurta(e.data)}` : 'Comparativo');
     if (v.comparacao.resumo) paragrafo(v.comparacao.resumo, { tam: 9.5, depois: 3 });
     const ordem = ['dano', 'faltando', 'desgaste_natural', 'avaliar', 'novo'];
-    const comMudanca = v.comparacao.itens.filter((x) => x.situacao !== 'sem_alteracao').sort((a, b) => ordem.indexOf(a.situacao) - ordem.indexOf(b.situacao));
+    const comMudanca = v.comparacao.itens.filter((x) => !['sem_alteracao', 'nao_vistoriado'].includes(x.situacao)).sort((a, b) => ordem.indexOf(a.situacao) - ordem.indexOf(b.situacao));
     for (const x of comMudanca) {
       espaco(16);
       fonte('bold', 9.5, C.tinta); doc.text(doc.splitTextToSize(T(`${x.comodo}, ${x.item}`), CW - 52)[0] || '', M, y + 3.4);
@@ -3008,11 +3159,19 @@ async function gerarPDF(v, progresso, pronto, opcoes) {
       fonte('bold', 8, corSit); rotuloDireita(T(sitLabel(x.situacao).toUpperCase()), y + 3.4);
       y += lh(9.5);
       fonte('normal', 8.5, C.cinza);
-      doc.text(T(`Entrada: ${x.entrada ? estadoLabel(x.entrada) : 'não registrado'}   |   Saída: ${x.saida ? estadoLabel(x.saida) : 'não registrado'}`), M, y + 3);
+      doc.text(T(`Entrada: ${x.entrada ? estadoLabel(x.entrada) : 'não registrado'}   |   Saída: ${x.saida ? estadoLabel(x.saida) : 'não registrado'}${x.naSaida ? ` (${x.naSaida})` : ''}`), M, y + 3);
       y += lh(8.5) + 0.5;
       if (x.explicacao) paragrafo(x.explicacao, { tam: 9, depois: 0.5 });
       if (x.sugestao) paragrafo('Sugestão: ' + x.sugestao, { tam: 8.5, estilo: 'italic', cor: C.cinza, depois: 2.5 });
       else y += 2;
+    }
+    const naoVist = naoVistoriados(v);
+    if (naoVist.length) {
+      espaco(20);
+      fonte('bold', 9.5, C.tinta); doc.text(T('Itens da entrada não vistoriados na saída'), M, y + 3.4);
+      fonte('bold', 8, COR_EST.regular); rotuloDireita(T(sitLabel('nao_vistoriado').toUpperCase()), y + 3.4);
+      y += lh(9.5) + 0.5;
+      paragrafo('Constam da vistoria de entrada e não foram conferidos na saída. Isso não indica falta nem dano: ' + naoVist.map((x) => `${x.comodo}, ${x.item}`).join('; ') + '.', { tam: 9, depois: 2.5 });
     }
     const iguais = v.comparacao.itens.filter((x) => x.situacao === 'sem_alteracao');
     if (iguais.length) paragrafo('Sem alteração em relação à entrada: ' + iguais.map((x) => `${x.comodo}, ${x.item}`).join('; ') + '.', { tam: 8.5, cor: C.cinza, depois: 2 });
@@ -3300,6 +3459,7 @@ function viewResultado() {
   const u = S.ultimo;
   if (!u || u.vid !== S.v.id) return '';
   const md = u.medida;
+  const faltam = faltaConferir(S.v, entradaDe(S.v)).length;
   const pedidos = u.mudancas.filter((m) => m.pedido && !m.resolvido);
   const driveTxt = viewFotosDrive(S.v) + (md ? `<p class="hint">Tempo deste lote: ${md.escolhaMs ? `guardar as fotos ${segundos(md.escolhaMs)}, ` : ''}Claude ${segundos(md.claudeMs)}.</p>` : '');
   return `<section class="card">
@@ -3310,8 +3470,31 @@ function viewResultado() {
     ${u.lote.duvidas.length ? `<div class="stack"><p class="label">O Claude ficou com dúvida em</p><ul class="bullets">${u.lote.duvidas.map((q) => `<li>${esc(q)}</li>`).join('')}</ul><p class="hint">Responda falando no próximo lote, com ou sem fotos.</p></div>` : ''}
     ${pedidos.length ? `<div class="msg warn"><p>Este lote pediu para melhorar ${pedidos.length === 1 ? 'um item que já estava registrado' : 'itens que já estavam registrados'}. Confirme só se foi isso mesmo que você constatou; sem confirmar, fica como estava.</p>${pedidos.map((m) => `<div class="row"><p><b>${esc(m.comodo)}</b> · ${esc(m.item)}: ${esc([m.pedido.estado ? `de ${estadoLabel(m.estado) || 'sem estado'} para ${estadoLabel(m.pedido.estado)}` : '', m.pedido.critico === false ? 'tirar o ponto de atenção' : ''].filter(Boolean).join(' e '))}</p><span style="margin-left:auto" class="row"><button class="btn sm" data-act="melhora-sim" data-k="${u.mudancas.indexOf(m)}">Confirmar</button><button class="btn ghost sm" data-act="melhora-nao" data-k="${u.mudancas.indexOf(m)}">Manter como estava</button></span></div>`).join('')}</div>` : ''}
     ${driveTxt}
+    ${faltam ? `<div class="msg warn"><p>Falta conferir ${plural(faltam, 'item', 'itens')} da entrada. A lista está logo abaixo.</p></div>` : ''}
     <p class="ask">Deseja enviar o próximo lote ou podemos encerrar e consolidar a vistoria?</p>
     <div class="row2"><button class="btn primary" data-act="proximo">Enviar o próximo lote</button><button class="btn" data-act="consolidar">Encerrar e consolidar</button></div>
+  </section>`;
+}
+function listaPorComodo(lista) {
+  const g = new Map();
+  lista.forEach((x) => { if (!g.has(x.c)) g.set(x.c, []); g.get(x.c).push(x.i); });
+  return `<ul class="lista-def">${[...g].map(([c, is]) => `<li><b>${esc(c)}</b><span>${esc(is.join(', '))}</span></li>`).join('')}</ul>`;
+}
+/* Na saída, o que está na entrada e ainda não foi registrado: é para olhar antes de sair do imóvel. */
+function viewFaltaConferir(v) {
+  if (v.tipo !== 'saida') return '';
+  if (!v.entradaId) return aviso('Escolha a vistoria de entrada na fase Dados para o app mostrar o que falta conferir.');
+  const e = entradaDe(v);
+  if (!e) return '';
+  const total = listarItens(e.comodos, 'E').filter(precisaConferir).length;
+  if (!total) return '';
+  const falta = faltaConferir(v, e);
+  if (!falta.length) return `<div class="msg ok"><p>Todos os ${plural(total, 'item', 'itens')} da entrada já foram conferidos.</p></div>`;
+  return `<section class="card flat" id="falta-conferir">
+    <p class="kicker"><span class="rule"></span>Falta conferir</p>
+    <h3>${falta.length === 1 ? 'Falta' : 'Faltam'} ${falta.length} de ${plural(total, 'item', 'itens')} da entrada</h3>
+    <p class="hint">Passe por estes itens antes de sair do imóvel e registre num lote, com ou sem fotos. Se algum foi retirado, diga isso na fala: "o espelho do banheiro não está mais lá".</p>
+    ${listaPorComodo(falta)}
   </section>`;
 }
 function viewRelatorioCurto(v) {
@@ -3360,6 +3543,7 @@ function viewLotes() {
         ${v.lotes.length && !v.loteAtual.editando ? '<button class="btn" data-act="consolidar">Encerrar e consolidar</button>' : ''}
       </div>
     </section>` : ''}
+    ${viewFaltaConferir(v)}
     ${viewRelatorioCurto(v)}`;
 }
 function miniFotos(v, codes) {
@@ -3408,16 +3592,21 @@ function viewComparacao(v) {
   if (!e) return `<section class="card"><p class="kicker"><span class="rule"></span>Comparação com a entrada</p><p class="muted">Esta vistoria de saída não está ligada a uma vistoria de entrada no app, então o laudo sai sem o comparativo. Para ligar, escolha a entrada na fase Dados.</p></section>`;
   const cmp = v.comparacao;
   const av = S.avisos['comp-' + v.id];
+  const seletor = (x) => `<select data-cmp="${esc(x.id)}" data-f="situacao" aria-label="Situação de ${esc(x.item)}">${SITUACOES.map(([val, lab]) => `<option value="${val}" ${x.situacao === val ? 'selected' : ''}>${lab}</option>`).join('')}</select>`;
   let corpo = '';
   if (!cmp) corpo = `<p class="muted">Ainda não comparado.</p>`;
   else {
-    const mud = cmp.itens.filter((x) => x.situacao !== 'sem_alteracao');
+    const nv = naoVistoriados(v);
+    const mud = cmp.itens.filter((x) => !['sem_alteracao', 'nao_vistoriado'].includes(x.situacao));
     const iguais = cmp.itens.filter((x) => x.situacao === 'sem_alteracao');
     corpo = `${cmp.resumo ? `<p class="lede">${esc(cmp.resumo)}</p>` : ''}
-      ${cmp.desatualizada ? aviso('O relatório mudou depois desta comparação. Compare de novo antes de gerar o laudo.') : ''}
+      ${cmp.desatualizada ? aviso('O relatório mudou depois desta comparação. Compare de novo antes de gerar o laudo.') : comparacaoVencida(v, e) ? aviso('Esta comparação foi feita numa versão anterior do app, que podia chamar de "Item faltando" o que só não foi vistoriado. Compare de novo antes de gerar o laudo.') : ''}
+      ${nv.length ? `<div class="msg warn"><p><b>${plural(nv.length, 'item da entrada não foi vistoriado', 'itens da entrada não foram vistoriados')} na saída.</b> Isso não quer dizer que ${nv.length === 1 ? 'falta' : 'faltam'} no imóvel. Volte e registre em outro lote, ou mude a situação aqui se você já conferiu.</p></div>
+      <div class="cmp">${nv.map((x) => `<div class="cmp-row sit-nao_vistoriado"><div class="top-l"><b>${esc(x.comodo)} · ${esc(x.item)}</b><span class="de-para">Entrada: ${esc(x.entrada ? estadoLabel(x.entrada) : 'sem estado')}</span></div>${seletor(x)}</div>`).join('')}</div>
+      <div><button class="btn sm" data-act="complementar">Registrar em outro lote</button></div>` : ''}
       <div class="cmp">${mud.map((x) => `<div class="cmp-row sit-${esc(x.situacao)}">
-        <div class="top-l"><b>${esc(x.comodo)} · ${esc(x.item)}</b><span class="de-para">Entrada: ${esc(x.entrada ? estadoLabel(x.entrada) : 'não registrado')} · Saída: ${esc(x.saida ? estadoLabel(x.saida) : 'não registrado')}</span></div>
-        <select data-cmp="${esc(x.id)}" data-f="situacao" aria-label="Situação de ${esc(x.item)}">${SITUACOES.map(([val, lab]) => `<option value="${val}" ${x.situacao === val ? 'selected' : ''}>${lab}</option>`).join('')}</select>
+        <div class="top-l"><b>${esc(x.comodo)} · ${esc(x.item)}</b><span class="de-para">Entrada: ${esc(x.entrada ? estadoLabel(x.entrada) : 'não registrado')} · Saída: ${esc(x.saida ? estadoLabel(x.saida) : 'não registrado')}${x.naSaida ? esc(` (${x.naSaida})`) : ''}</span></div>
+        ${seletor(x)}
         <textarea data-cmp="${esc(x.id)}" data-f="explicacao" rows="2" aria-label="Explicação">${esc(x.explicacao)}</textarea>
         ${x.sugestao ? `<p class="sug">Sugestão do Claude: ${esc(x.sugestao)}</p>` : ''}
       </div>`).join('') || '<p class="muted" style="padding:12px 0">Nenhuma diferença encontrada.</p>'}</div>
@@ -3727,7 +3916,7 @@ app.addEventListener('click', async (ev) => {
   const b = ev.target.closest('[data-act]');
   if (!b || b.disabled) return;
   const act = b.dataset.act, v = S.v;
-  if (act !== 'excluir' && act !== 'rmitem' && act !== 'rmcomodo' && act !== 'excluir-lote' && act !== 'tipo' && S.confirmar) { S.confirmar = null; if (!['abrir', 'nova', 'home', 'config', 'aba', 'onde'].includes(act)) render(); }
+  if (act !== 'excluir' && act !== 'rmitem' && act !== 'rmcomodo' && act !== 'excluir-lote' && act !== 'tipo' && act !== 'consolidar' && S.confirmar) { S.confirmar = null; if (!['abrir', 'nova', 'home', 'config', 'aba', 'onde'].includes(act)) render(); }
   switch (act) {
     case 'home': return irPara('home');
     case 'config': return irPara('config');
@@ -3773,7 +3962,13 @@ app.addEventListener('click', async (ev) => {
     case 'processar': return processarLote();
     case 'parar': if (S.busy && S.busy.ctl) S.busy.ctl.abort(); return;
     case 'proximo': S.pedirProximo = false; S.ultimo = null; render(); { const el = document.getElementById('lote-topo') || document.querySelector('[data-pick]'); if (el) el.closest('.card').scrollIntoView({ block: 'start' }); } return;
-    case 'consolidar': return consolidar();
+    case 'consolidar': {
+      const faltam = v ? faltaConferir(v, entradaDe(v)).length : 0;
+      if (faltam && v.lotes.length && !S.busy && S.confirmar !== 'consolidar') { S.confirmar = 'consolidar'; toast(`Falta conferir ${plural(faltam, 'item', 'itens')} da entrada. Para encerrar assim mesmo, toque de novo em Encerrar e consolidar.`); return; }
+      S.confirmar = null;
+      { const tr = document.getElementById('toast-root'); if (tr) tr.innerHTML = ''; }
+      return consolidar();
+    }
     case 'complementar': if (v) { v.fase = 'lotes'; S.aba = 'lotes'; S.ultimo = null; S.pedirProximo = false; markDirty(); render(); window.scrollTo(0, 0); } return;
     case 'aprovar': return revisarLaudo();
     case 'gerar-direto': return finalizar();
@@ -3934,7 +4129,14 @@ app.addEventListener('change', (ev) => {
   }
   if (t.dataset.cmp && v && v.comparacao && t.tagName === 'SELECT') {
     const x = v.comparacao.itens.find((i) => i.id === t.dataset.cmp);
-    if (x) { x.situacao = t.value; x.manual = true; markDirty(); const row = t.closest('.cmp-row'); if (row) row.className = 'cmp-row sit-' + t.value; }
+    if (x && x.situacao !== t.value) {
+      // A explicação e a sugestão de "não vistoriado" não servem para outra situação, nem o contrário. O resumo e as considerações finais podem citar a situação antiga.
+      if (x.situacao === 'nao_vistoriado' || t.value === 'nao_vistoriado') x.explicacao = '';
+      x.situacao = t.value; x.sugestao = ''; x.manual = true; x.manualSit = true; delete x.antes;
+      v.comparacao.resumo = '';
+      if (String(v.parecer || '').trim()) v.parecerDesatualizado = true;
+      markDirty(); render();
+    }
     return;
   }
   if (t.dataset.c && v && (t.type === 'checkbox' || t.tagName === 'SELECT')) {

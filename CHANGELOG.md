@@ -2,6 +2,21 @@
 
 A versão em uso aparece no app, em Configurações, no fim da página.
 
+## 1.8.0 (27/12/2026)
+
+**Vistoria de saída mais segura**
+- Durante a saída, o app mostra a lista "Falta conferir": os itens da entrada que ainda não foram registrados, por cômodo. Se a pessoa tentar encerrar com itens faltando, ele avisa antes.
+- Situação nova, "Não vistoriado". Item da entrada sem registro na saída não é mais chamado de "Item faltando" nem ganha sugestão de cobrança. "Faltando" fica só para o que a vistoria de saída diz que foi retirado ou está incompleto.
+- Nenhum item some da comparação. Se o Claude deixar algum de fora, o app coloca o item na lista, para a pessoa conferir. (Só fica de fora o que a entrada já marcava como "Não se aplica", porque o item não existe no imóvel.)
+- No PDF, os itens não vistoriados saem juntos, com a explicação de que isso não indica falta nem dano.
+- Se o estado ou o nome de um item muda na revisão, a comparação acompanha, para o laudo não se contradizer.
+- Antes do PDF, o app lista o que não foi vistoriado.
+- Vistoria de saída ainda aberta, comparada numa versão anterior: o app pede para comparar de novo. Laudo já concluído não muda.
+
+**Claude mais cuidadoso onde o erro custa caro**
+- A comparação da saída e o revisor do texto antes do PDF passam a pedir o Claude Opus 5.6. Se o limite de uso dele acabar, o app usa o modelo comum. Essas duas etapas podem demorar mais.
+- Os lotes de fotos, a correção falada e a conferência visual do PDF continuam no modelo comum.
+
 ## 1.7.0 (08/12/2026)
 
 **Editar o laudo como um documento, imprimir só em PDF**
